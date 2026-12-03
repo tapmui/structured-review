@@ -9,10 +9,13 @@ import { ComponentTree } from "./ownership.js";
 import { resolveReferences } from "./resolve.js";
 import { deriveDelegations, fileCounts, resolveEvidence, undeclaredRule } from "./rules.js";
 import type {
+  Binding,
   CallSite,
+  ContractImpact,
   CrossingChange,
   Delegation,
   MapChange,
+  MapInterface,
   MapModel,
   NewSurface,
   ResolvedMap,
@@ -194,6 +197,94 @@ function crossings(
   return out;
 }
 
+type Reason = TouchedContract["reasons"][number];
+
+interface ContractFacts {
+  body: string[];
+  lost: string[];
+  signatures: { symbol: string; before: string; after: string }[];
+  added: string[];
+  evidence: boolean;
+}
+
+interface ContractContext {
+  overlaps: (file: string, start: number, end: number) => boolean;
+  endOf: (b: Binding) => number;
+  changedPaths: Set<string>;
+}
+
+/** Head bindings whose name no base binding of the interface has. */
+function addedNames(base: Binding[], head: Binding[]): string[] {
+  const baseNames = new Set(base.map((b) => b.name));
+  return head.filter((b) => !baseNames.has(b.name)).map((b) => b.name);
+}
+
+/** Base bindings whose name no head binding of the interface has. */
+function lostNames(base: Binding[], head: Binding[]): string[] {
+  const headNames = new Set(head.map((b) => b.name));
+  return base.filter((b) => !headNames.has(b.name)).map((b) => b.name);
+}
+
+/** Same name on both sides, both signatures recorded and differing, and the
+ *  binding's base or head file in the change (Decision 3). */
+function signatureChanges(
+  base: Binding[],
+  head: Binding[],
+  changedPaths: Set<string>,
+): { symbol: string; before: string; after: string }[] {
+  const byName = new Map(base.map((b) => [b.name, b]));
+  const out: { symbol: string; before: string; after: string }[] = [];
+  for (const h of head) {
+    const b = byName.get(h.name);
+    if (!b || b.signature === undefined || h.signature === undefined) continue;
+    if (b.signature === h.signature) continue;
+    if (!changedPaths.has(b.file) && !changedPaths.has(h.file)) continue;
+    out.push({ symbol: h.name, before: b.signature, after: h.signature });
+  }
+  return out;
+}
+
+function contractFacts(iface: MapInterface, head: Binding[], base: Binding[], ctx: ContractContext): ContractFacts {
+  return {
+    body: head.filter((b) => ctx.overlaps(b.file, b.line, ctx.endOf(b))).map((b) => b.name),
+    lost: lostNames(base, head),
+    signatures: signatureChanges(base, head, ctx.changedPaths),
+    added: addedNames(base, head),
+    evidence: iface.evidence.some((f) => ctx.changedPaths.has(f)),
+  };
+}
+
+/** Reasons in the order of the union. */
+function reasonsOf(facts: ContractFacts): Reason[] {
+  return [
+    ...(facts.body.length > 0 ? (["body"] as const) : []),
+    ...(facts.lost.length > 0 ? (["binding-lost"] as const) : []),
+    ...(facts.signatures.length > 0 ? (["signature"] as const) : []),
+    ...(facts.added.length > 0 ? (["binding-added"] as const) : []),
+    ...(facts.evidence ? (["evidence"] as const) : []),
+  ];
+}
+
+/** Symbols in reason order (body, lost, signature, added), each once. */
+function symbolsOf(facts: ContractFacts): string[] {
+  return [...new Set([...facts.body, ...facts.lost, ...facts.signatures.map((s) => s.symbol), ...facts.added])];
+}
+
+/** The first that applies: breaking, signature, additive, internal, unknown. */
+function impactOf(facts: ContractFacts): ContractImpact {
+  if (facts.lost.length > 0) return "breaking";
+  if (facts.signatures.length > 0) return "signature";
+  if (facts.added.length > 0) return "additive";
+  if (facts.body.length > 0) return "internal";
+  return "unknown";
+}
+
+function touchedContract(id: string, facts: ContractFacts): TouchedContract | undefined {
+  const reasons = reasonsOf(facts);
+  if (reasons.length === 0) return undefined;
+  return { interface: id, reasons, symbols: symbolsOf(facts), impact: impactOf(facts), signatures: facts.signatures };
+}
+
 function touched(
   input: ChangeInput,
   bound: ResolvedBindings,
@@ -201,24 +292,20 @@ function touched(
   changedPaths: Set<string>,
 ): TouchedContract[] {
   const spans = changed.filter((n) => !n.residual && !n.isTest);
-  const overlaps = (file: string, start: number, end: number) =>
-    spans.some((n) => n.file === file && n.startLine <= end && start <= n.endLine) ||
-    input.changedLines(file).some((r) => r.start <= end && start <= r.end);
+  const ctx: ContractContext = {
+    overlaps: (file, start, end) =>
+      spans.some((n) => n.file === file && n.startLine <= end && start <= n.endLine) ||
+      input.changedLines(file).some((r) => r.start <= end && start <= r.end),
+    endOf: (b) => input.head.definitions.get(b.symbol)?.endLine ?? b.line,
+    changedPaths,
+  };
   const baseBindings = new Map(input.base.interfaces.map((i) => [i.id, i.bindings]));
   const out: TouchedContract[] = [];
   for (const iface of input.model.interfaces) {
     const head = bound.bindings.get(iface.id) ?? [];
-    const headNames = new Set(head.map((b) => b.name));
-    const endOf = (b: (typeof head)[number]) => input.head.definitions.get(b.symbol)?.endLine ?? b.line;
-    const body = head.filter((b) => overlaps(b.file, b.line, endOf(b))).map((b) => b.name);
-    const lost = (baseBindings.get(iface.id) ?? []).filter((b) => !headNames.has(b.name)).map((b) => b.name);
-    const evidence = iface.evidence.some((f) => changedPaths.has(f));
-    const reasons: TouchedContract["reasons"] = [
-      ...(body.length > 0 ? (["body"] as const) : []),
-      ...(lost.length > 0 ? (["binding-lost"] as const) : []),
-      ...(evidence ? (["evidence"] as const) : []),
-    ];
-    if (reasons.length > 0) out.push({ interface: iface.id, reasons, symbols: [...body, ...lost] });
+    const base = baseBindings.get(iface.id) ?? [];
+    const contract = touchedContract(iface.id, contractFacts(iface, head, base, ctx));
+    if (contract) out.push(contract);
   }
   return out;
 }

@@ -141,10 +141,22 @@ export interface NewSurface {
   sites: CallSite[];
 }
 
+/** The strongest effect on callers that the two indexes show:
+ *  breaking  – a symbol bound at the base is no longer bound
+ *  signature – a bound symbol's signature differs; callers may break
+ *  additive  – only new bound symbols
+ *  internal  – only bodies changed; signatures are intact or not recorded
+ *  unknown   – only a cross-process interface's evidence file changed */
+export type ContractImpact = "breaking" | "signature" | "additive" | "internal" | "unknown";
+
 export interface TouchedContract {
   interface: string;
-  reasons: ("body" | "binding-lost" | "evidence")[];
+  reasons: ("body" | "binding-lost" | "signature" | "binding-added" | "evidence")[];
+  /** Symbols behind the reasons, in reason order, each once. */
   symbols: string[];
+  impact: ContractImpact;
+  /** Bound symbols whose signature differs between base and head. */
+  signatures: { symbol: string; before: string; after: string }[];
 }
 
 /** A review's change on a map built from its base. */

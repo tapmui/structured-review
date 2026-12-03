@@ -178,7 +178,9 @@ describe("compareVersions renames", () => {
       r[1].endsWith(":getJob") ? [r[0], "src/store/jobs.ts:fetchJob", r[2], r[3]] : r,
     );
     const change = compare({ head: index(refs, defs) });
-    expect(change.touched).toEqual([{ interface: "reads", reasons: ["binding-lost"], symbols: ["getJob"] }]);
+    expect(change.touched).toEqual([
+      { interface: "reads", reasons: ["binding-lost"], symbols: ["getJob"], impact: "breaking", signatures: [] },
+    ]);
     expect(change.surfaces).toEqual([
       {
         id: "new:store:src/store/jobs.ts:fetchJob",
@@ -219,8 +221,8 @@ describe("compareVersions contracts and placement", () => {
       changedLines: (file) => (file === "src/store/jobs.ts" ? [{ start: 1, end: 1 }] : []),
     });
     expect(change.touched).toEqual([
-      { interface: "reads", reasons: ["body"], symbols: ["getJob"] },
-      { interface: "writes", reasons: ["body"], symbols: ["saveJob"] },
+      { interface: "reads", reasons: ["body"], symbols: ["getJob"], impact: "internal", signatures: [] },
+      { interface: "writes", reasons: ["body"], symbols: ["saveJob"], impact: "internal", signatures: [] },
     ]);
   });
 
@@ -235,7 +237,9 @@ describe("compareVersions contracts and placement", () => {
 
   it("marks a cross-process contract touched when an evidence file changed", () => {
     const change = compare({ files: [{ path: "src/api/handler.ts", status: "modified" }] });
-    expect(change.touched).toEqual([{ interface: "hook", reasons: ["evidence"], symbols: [] }]);
+    expect(change.touched).toEqual([
+      { interface: "hook", reasons: ["evidence"], symbols: [], impact: "unknown", signatures: [] },
+    ]);
   });
 
   it("counts changed items on their component and its ancestors", () => {
@@ -372,7 +376,9 @@ describe("compareVersions review fixes", () => {
     const save = head.definitions.get(S("src/store/jobs.ts", "saveJob"))!;
     head.definitions.set(save.symbol, { ...save, endLine: 9 });
     const change = compare({ head, changedLines: (f) => (f === "src/store/jobs.ts" ? [{ start: 8, end: 8 }] : []) });
-    expect(change.touched).toEqual([{ interface: "writes", reasons: ["body"], symbols: ["saveJob"] }]);
+    expect(change.touched).toEqual([
+      { interface: "writes", reasons: ["body"], symbols: ["saveJob"], impact: "internal", signatures: [] },
+    ]);
   });
 
   it("ignores call sites that appear or vanish where neither end changed", () => {
@@ -483,5 +489,116 @@ describe("bindings carry signatures", () => {
     const binding = (id: string) => map.interfaces.find((i) => i.id === id)!.bindings[0]!;
     expect(binding("reads").signature).toBe(BEFORE);
     expect("signature" in binding("writes")).toBe(false);
+  });
+});
+
+describe("compareVersions contract impact", () => {
+  const AFTER = "function getJob(id: string): Job";
+  const base = checkMap(MODEL, index(BASE_REFS, signed(BEFORE)), () => true);
+  const against = (head: ReferenceIndex, over: Partial<ChangeInput> = {}) =>
+    compareVersions(
+      {
+        model: base.model,
+        base: base.map,
+        head,
+        nodes: [],
+        files: CHANGED_CODE,
+        changedLines: () => [],
+        fileExists: () => true,
+        ...over,
+      },
+      "abc123",
+    );
+
+  it("reports a bound symbol whose signature differs", () => {
+    expect(against(index(BASE_REFS, signed(AFTER))).touched).toEqual([
+      {
+        interface: "reads",
+        reasons: ["signature"],
+        symbols: ["getJob"],
+        impact: "signature",
+        signatures: [{ symbol: "getJob", before: BEFORE, after: AFTER }],
+      },
+    ]);
+  });
+
+  it("lists a symbol once when its body and its signature changed", () => {
+    const change = against(index(BASE_REFS, signed(AFTER)), {
+      changedLines: (file) => (file === "src/store/jobs.ts" ? [{ start: 1, end: 1 }] : []),
+    });
+    expect(change.touched).toEqual([
+      expect.objectContaining({
+        interface: "reads",
+        reasons: ["body", "signature"],
+        symbols: ["getJob"],
+        impact: "signature",
+      }),
+    ]);
+  });
+
+  it("ignores a signature difference in a file the change did not touch", () => {
+    const change = against(index(BASE_REFS, signed(AFTER)), {
+      files: [{ path: "src/core/run.ts", status: "modified" }],
+    });
+    expect(change.touched).toEqual([]);
+  });
+
+  it("does not compare when one side has no signature", () => {
+    expect(against(index(BASE_REFS)).touched).toEqual([]);
+    expect(compare({ head: index(BASE_REFS, signed(AFTER)) }).touched).toEqual([]);
+  });
+
+  it("is quiet when the signature is the same", () => {
+    expect(against(index(BASE_REFS, signed(BEFORE))).touched).toEqual([]);
+  });
+});
+
+describe("compareVersions contract impact with a wildcard binding", () => {
+  const READER: Def[] = [
+    ["src/store/jobs.ts", "JobReader", 10],
+    ["src/store/jobs.ts", "JobReader#find", 11],
+  ];
+  const LIST: Def = ["src/store/jobs.ts", "JobReader#list", 12];
+  const model = {
+    ...MODEL,
+    interfaces: MODEL.interfaces.map((i) => (i.id === "reads" ? { ...i, bind: ["getJob", "JobReader#*"] } : i)),
+  };
+  const wide = checkMap(model, index(BASE_REFS, [...DEFS, ...READER]), () => true);
+  const head = (defs: Def[]) =>
+    compareVersions(
+      {
+        model: wide.model,
+        base: wide.map,
+        head: index(BASE_REFS, defs),
+        nodes: [],
+        files: CHANGED_CODE,
+        changedLines: () => [],
+        fileExists: () => true,
+      },
+      "abc123",
+    ).touched;
+
+  it("calls a contract additive when it only gains bound symbols", () => {
+    expect(head([...DEFS, ...READER, LIST])).toEqual([
+      {
+        interface: "reads",
+        reasons: ["binding-added"],
+        symbols: ["JobReader#list"],
+        impact: "additive",
+        signatures: [],
+      },
+    ]);
+  });
+
+  it("calls it breaking when a bound symbol is gone, whatever else was added", () => {
+    expect(head([...DEFS, READER[0]!, LIST])).toEqual([
+      {
+        interface: "reads",
+        reasons: ["binding-lost", "binding-added"],
+        symbols: ["JobReader#find", "JobReader#list"],
+        impact: "breaking",
+        signatures: [],
+      },
+    ]);
   });
 });

@@ -251,6 +251,10 @@ expect(change.touched).toEqual([
   { interface: "reads", reasons: ["body"], symbols: ["getJob"], impact: "internal", signatures: [] },
   { interface: "writes", reasons: ["body"], symbols: ["saveJob"], impact: "internal", signatures: [] },
 ]);
+// line-inside-the-definition test
+expect(change.touched).toEqual([
+  { interface: "writes", reasons: ["body"], symbols: ["saveJob"], impact: "internal", signatures: [] },
+]);
 // evidence test
 expect(change.touched).toEqual([
   { interface: "hook", reasons: ["evidence"], symbols: [], impact: "unknown", signatures: [] },
@@ -312,8 +316,9 @@ describe("compareVersions contract impact", () => {
   it("is quiet when the signature is the same", () => {
     expect(against(index(BASE_REFS, signed(BEFORE))).touched).toEqual([]);
   });
+});
 
-  describe("with a wildcard binding", () => {
+describe("compareVersions contract impact with a wildcard binding", () => {
     const READER: Def[] = [
       ["src/store/jobs.ts", "JobReader", 10],
       ["src/store/jobs.ts", "JobReader#find", 11],
@@ -355,7 +360,6 @@ describe("compareVersions contract impact", () => {
         },
       ]);
     });
-  });
 });
 ```
 
