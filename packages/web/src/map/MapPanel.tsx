@@ -28,6 +28,19 @@ export interface PanelProps {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const nameOf = (map: ResolvedMap, id: string) => map.components.find((c) => c.id === id)!.name;
 
+type Touched = MapChange["touched"][number];
+
+const IMPACT_LABELS: Record<string, string> = {
+  breaking: "breaks callers",
+  signature: "signature changed",
+  additive: "additive",
+  internal: "internal",
+  unknown: "effect unknown",
+};
+
+const impactLabel = (impact?: string) => (impact ? IMPACT_LABELS[impact] : undefined);
+const reasonsText = (t: Touched) => `${t.reasons.join(", ")}${t.symbols.length > 0 ? `: ${t.symbols.join(", ")}` : ""}`;
+
 function Chip({ label, bad, onClick }: { label: string; bad?: boolean; onClick: () => void }) {
   return (
     <button type="button" className={bad ? "chip bad" : "chip"} onClick={onClick}>
@@ -164,6 +177,16 @@ function PartLines({
   );
 }
 
+function TouchedLine({ name, touched, onClick }: { name: string; touched: Touched; onClick: () => void }) {
+  const label = impactLabel(touched.impact);
+  return (
+    <button type="button" className="change-line" onClick={onClick}>
+      Contract touched: <b>{name}</b>
+      {label ? ` — ${label}` : ""} ({reasonsText(touched)})
+    </button>
+  );
+}
+
 function ChangeLines({
   map,
   level,
@@ -209,10 +232,7 @@ function ChangeLines({
       {change.touched
         .filter((t) => own(t.interface))
         .map((t) => (
-          <button type="button" key={t.interface} className="change-line" onClick={() => go(t.interface)}>
-            Contract touched: <b>{iface(t.interface).name}</b> ({t.reasons.join(", ")}
-            {t.symbols.length > 0 && `: ${t.symbols.join(", ")}`})
-          </button>
+          <TouchedLine key={t.interface} name={iface(t.interface).name} touched={t} onClick={() => go(t.interface)} />
         ))}
       {more > 0 && <p className="muted">{plural(more, "more change")} inside the parts.</p>}
     </>
@@ -449,18 +469,34 @@ function SiteList({ sites }: { sites: CallSite[] }) {
   );
 }
 
+function SignatureLines({ signatures }: { signatures: Touched["signatures"] }) {
+  return (
+    <>
+      {(signatures ?? []).map((s) => (
+        <p key={s.symbol} className="reason">
+          <code>{s.symbol}</code>: <code>{s.before}</code> → <code>{s.after}</code>
+        </p>
+      ))}
+    </>
+  );
+}
+
 function InterfaceChange({ iface, change }: { iface: ResolvedInterface; change: MapChange }) {
   const crossings = change.crossings.filter((c) => c.interface === iface.id);
   const added = crossings.flatMap((c) => c.added);
   const removed = crossings.flatMap((c) => c.removed);
   const touched = change.touched.find((t) => t.interface === iface.id);
+  const label = touched ? impactLabel(touched.impact) : undefined;
   return (
     <>
       {touched && (
-        <p className="reason">
-          Contract touched in this change ({touched.reasons.join(", ")}
-          {touched.symbols.length > 0 && `: ${touched.symbols.join(", ")}`}).
-        </p>
+        <>
+          <p className="reason">
+            Contract touched in this change
+            {label ? ` — ${label}` : ""} ({reasonsText(touched)}).
+          </p>
+          <SignatureLines signatures={touched.signatures} />
+        </>
       )}
       {added.length > 0 && <h3>New call sites</h3>}
       {added.length > 0 && <SiteList sites={added} />}

@@ -330,8 +330,24 @@ On submit the hub applies the model to the working tree and compares:
 | Removed dependency | A requirer no longer calls an interface it called at the base.                                                |
 | Changed dependency | The calling functions differ between base and head.                                                           |
 | New surface        | A call across parts reaches a symbol no interface binds; drawn as an extra interface of the provider.         |
-| Contract touched   | A bound function changed, a binding no longer resolves, or a cross-process interface's evidence file changed. |
+| Contract touched   | A bound function changed, a binding no longer resolves, or a cross-process interface's evidence file changed; the line names the impact on callers (see below). |
 | Not placed         | A changed file no part claims; listed at the level it falls to.                                               |
+
+A touched contract carries the strongest effect on callers that the two
+indexes show:
+
+| Impact      | Meaning                                                                     |
+| ----------- | --------------------------------------------------------------------------- |
+| `breaking`  | A symbol bound at the base is no longer bound.                              |
+| `signature` | A bound symbol's signature differs; callers may break.                      |
+| `additive`  | Only new bound symbols.                                                     |
+| `internal`  | Only bodies changed; signatures are intact or not recorded.                 |
+| `unknown`   | Only a cross-process interface's evidence file changed.                     |
+
+A changed signature is reported as `signature changed` and not as breaking
+because the indexes cannot prove a caller breaks (an added optional parameter
+changes the text). Signatures are compared only for bindings whose file is in
+the change, because the base is indexed in a separate clone.
 
 Selecting a part with no parts of its own lists its changed items in the
 review's walk order, tests with the item they are attached to. Selecting an

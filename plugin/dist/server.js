@@ -19924,22 +19924,44 @@ function symbolKind(symbol2) {
 }
 var line1 = (o) => (o.range?.[0] ?? 0) + 1;
 var hasRole = (o, role) => ((o.symbolRoles ?? 0) & role) !== 0;
-function collectDefinitions(documents) {
+function signatureOf(documentation) {
+  const first = documentation?.[0];
+  if (!first) return void 0;
+  const match2 = /^```[^\n]*\n([\s\S]*)\n```$/.exec(first.trim());
+  return match2 ? match2[1].replace(/\s+/g, " ").trim() : void 0;
+}
+function collectSignatures(documents) {
+  const signatures = /* @__PURE__ */ new Map();
+  for (const doc of documents) {
+    for (const info of doc.symbols) {
+      if (!info.symbol || signatures.has(info.symbol)) continue;
+      const signature = signatureOf(info.documentation);
+      if (signature) signatures.set(info.symbol, signature);
+    }
+  }
+  return signatures;
+}
+function definitionOf(doc, o, signatures) {
+  const end = o.enclosingRange && o.enclosingRange.length === 4 ? o.enclosingRange[2] + 1 : void 0;
+  const signature = signatures.get(o.symbol);
+  return {
+    symbol: o.symbol,
+    file: doc.file,
+    line: line1(o),
+    name: symbolName(o.symbol),
+    kind: symbolKind(o.symbol),
+    ...end ? { endLine: end } : {},
+    ...signature ? { signature } : {}
+  };
+}
+function collectDefinitions(documents, signatures) {
   const definitions = /* @__PURE__ */ new Map();
   for (const doc of documents) {
     for (const o of doc.occurrences) {
       if (!o.symbol || !hasRole(o, ROLE_DEFINITION2) || o.symbol.startsWith("local ") || definitions.has(o.symbol)) {
         continue;
       }
-      const end = o.enclosingRange && o.enclosingRange.length === 4 ? o.enclosingRange[2] + 1 : void 0;
-      definitions.set(o.symbol, {
-        symbol: o.symbol,
-        file: doc.file,
-        line: line1(o),
-        name: symbolName(o.symbol),
-        kind: symbolKind(o.symbol),
-        ...end ? { endLine: end } : {}
-      });
+      definitions.set(o.symbol, definitionOf(doc, o, signatures));
     }
   }
   return definitions;
@@ -20078,7 +20100,7 @@ function unindexedGaps(tracked, indexed) {
 }
 function buildReferenceIndex(documents, readSource, gaps) {
   const mapped = documents.filter((d) => isMappedFile(d.file));
-  const definitions = collectDefinitions(mapped);
+  const definitions = collectDefinitions(mapped, collectSignatures(mapped));
   return {
     files: mapped.map((d) => d.file).sort(),
     definitions,
@@ -42691,27 +42713,35 @@ function entryIssue(i, entry, matched) {
   }
   return void 0;
 }
+function bindingOf(def, component) {
+  return {
+    symbol: def.symbol,
+    name: def.name,
+    file: def.file,
+    line: def.line,
+    component,
+    ...def.signature ? { signature: def.signature } : {}
+  };
+}
+function resolveInterface(i, candidates, result) {
+  const owned = result.bySymbol.get(i.provider) ?? /* @__PURE__ */ new Map();
+  result.bySymbol.set(i.provider, owned);
+  const bound = /* @__PURE__ */ new Map();
+  for (const entry of i.bind.map(parseEntry)) {
+    const matched = candidates.filter((c) => entryMatches(entry, c.def));
+    const issue2 = entryIssue(i, entry, matched);
+    if (issue2) result.issues.push(issue2);
+    for (const { def, component } of matched) bound.set(def.symbol, bindingOf(def, component));
+  }
+  for (const symbol2 of bound.keys()) claim2(result, owned, i, symbol2, bound.get(symbol2).name);
+  return [...bound.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+}
 function resolveBindings(model, tree, index) {
   const candidates = candidatesByProvider(model, tree, index);
   const result = { bindings: /* @__PURE__ */ new Map(), bySymbol: /* @__PURE__ */ new Map(), issues: [] };
   for (const i of model.interfaces) {
     if (i.kind !== void 0) continue;
-    const owned = result.bySymbol.get(i.provider) ?? /* @__PURE__ */ new Map();
-    result.bySymbol.set(i.provider, owned);
-    const bound = /* @__PURE__ */ new Map();
-    for (const entry of i.bind.map(parseEntry)) {
-      const matched = candidates.get(i.provider).filter((c) => entryMatches(entry, c.def));
-      const issue2 = entryIssue(i, entry, matched);
-      if (issue2) result.issues.push(issue2);
-      for (const { def, component } of matched) {
-        bound.set(def.symbol, { symbol: def.symbol, name: def.name, file: def.file, line: def.line, component });
-      }
-    }
-    for (const symbol2 of bound.keys()) claim2(result, owned, i, symbol2, bound.get(symbol2).name);
-    result.bindings.set(
-      i.id,
-      [...bound.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)
-    );
+    result.bindings.set(i.id, resolveInterface(i, candidates.get(i.provider), result));
   }
   return result;
 }
@@ -43298,24 +43328,73 @@ function crossings(base, head, keep) {
   }
   return out;
 }
+function addedNames(base, head) {
+  const baseNames = new Set(base.map((b) => b.name));
+  return head.filter((b) => !baseNames.has(b.name)).map((b) => b.name);
+}
+function lostNames(base, head) {
+  const headNames = new Set(head.map((b) => b.name));
+  return base.filter((b) => !headNames.has(b.name)).map((b) => b.name);
+}
+function signatureChanges(base, head, changedPaths) {
+  const byName = new Map(base.map((b) => [b.name, b]));
+  const out = [];
+  for (const h of head) {
+    const b = byName.get(h.name);
+    if (!b || b.signature === void 0 || h.signature === void 0) continue;
+    if (b.signature === h.signature) continue;
+    if (!changedPaths.has(b.file) && !changedPaths.has(h.file)) continue;
+    out.push({ symbol: h.name, before: b.signature, after: h.signature });
+  }
+  return out;
+}
+function contractFacts(iface, head, base, ctx) {
+  return {
+    body: head.filter((b) => ctx.overlaps(b.file, b.line, ctx.endOf(b))).map((b) => b.name),
+    lost: lostNames(base, head),
+    signatures: signatureChanges(base, head, ctx.changedPaths),
+    added: addedNames(base, head),
+    evidence: iface.evidence.some((f) => ctx.changedPaths.has(f))
+  };
+}
+function reasonsOf(facts) {
+  return [
+    ...facts.body.length > 0 ? ["body"] : [],
+    ...facts.lost.length > 0 ? ["binding-lost"] : [],
+    ...facts.signatures.length > 0 ? ["signature"] : [],
+    ...facts.added.length > 0 ? ["binding-added"] : [],
+    ...facts.evidence ? ["evidence"] : []
+  ];
+}
+function symbolsOf(facts) {
+  return [.../* @__PURE__ */ new Set([...facts.body, ...facts.lost, ...facts.signatures.map((s) => s.symbol), ...facts.added])];
+}
+function impactOf(facts) {
+  if (facts.lost.length > 0) return "breaking";
+  if (facts.signatures.length > 0) return "signature";
+  if (facts.added.length > 0) return "additive";
+  if (facts.body.length > 0) return "internal";
+  return "unknown";
+}
+function touchedContract(id, facts) {
+  const reasons = reasonsOf(facts);
+  if (reasons.length === 0) return void 0;
+  return { interface: id, reasons, symbols: symbolsOf(facts), impact: impactOf(facts), signatures: facts.signatures };
+}
 function touched(input2, bound, changed, changedPaths) {
   const spans2 = changed.filter((n) => !n.residual && !n.isTest);
-  const overlaps2 = (file2, start, end) => spans2.some((n) => n.file === file2 && n.startLine <= end && start <= n.endLine) || input2.changedLines(file2).some((r) => r.start <= end && start <= r.end);
+  const ctx = {
+    overlaps: (file2, start, end) => spans2.some((n) => n.file === file2 && n.startLine <= end && start <= n.endLine) || input2.changedLines(file2).some((r) => r.start <= end && start <= r.end),
+    endOf: (b) => input2.head.definitions.get(b.symbol)?.endLine ?? b.line,
+    changedPaths
+  };
   const baseBindings = new Map(input2.base.interfaces.map((i) => [i.id, i.bindings]));
   const out = [];
   for (const iface of input2.model.interfaces) {
     const head = bound.bindings.get(iface.id) ?? [];
-    const headNames = new Set(head.map((b) => b.name));
-    const endOf = (b) => input2.head.definitions.get(b.symbol)?.endLine ?? b.line;
-    const body = head.filter((b) => overlaps2(b.file, b.line, endOf(b))).map((b) => b.name);
-    const lost = (baseBindings.get(iface.id) ?? []).filter((b) => !headNames.has(b.name)).map((b) => b.name);
-    const evidence = iface.evidence.some((f) => changedPaths.has(f));
-    const reasons = [
-      ...body.length > 0 ? ["body"] : [],
-      ...lost.length > 0 ? ["binding-lost"] : [],
-      ...evidence ? ["evidence"] : []
-    ];
-    if (reasons.length > 0) out.push({ interface: iface.id, reasons, symbols: [...body, ...lost] });
+    const base = baseBindings.get(iface.id) ?? [];
+    const contract = touchedContract(iface.id, contractFacts(iface, head, base, ctx));
+    if (contract) out.push(contract);
   }
   return out;
 }

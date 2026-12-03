@@ -129,10 +129,16 @@ interface NewSurface {
   sites: CallSite[];
 }
 
+type ContractImpact = "breaking" | "signature" | "additive" | "internal" | "unknown";
+
 interface TouchedContract {
   interface: string;
-  reasons: ("body" | "binding-lost" | "evidence")[];
+  reasons: ("body" | "binding-lost" | "signature" | "binding-added" | "evidence")[];
   symbols: string[];
+  /** The strongest effect on callers the two indexes show; absent on maps stored before impacts. */
+  impact?: ContractImpact;
+  /** Bound symbols whose signature differs between base and head. */
+  signatures?: { symbol: string; before: string; after: string }[];
 }
 
 /** A review's change on a map built from its base (see the hub's map/change.ts). */

@@ -381,3 +381,42 @@ describe("change output", () => {
     expect(JSON.parse(log.mock.calls[1]![0] as string)).toMatchObject({ change: { baseSha: CHANGE.baseSha } });
   });
 });
+
+describe("prettyChange contract impact", () => {
+  const change = (touched: MapChangeSummary["touched"]): MapChangeSummary => ({
+    baseSha: "abc1234def",
+    components: [],
+    addedComponents: [],
+    removedComponents: [],
+    crossings: [],
+    surfaces: [],
+    touched,
+    unmapped: [],
+  });
+
+  it("prints the impact and each changed signature", () => {
+    const lines = prettyChange(
+      change([
+        {
+          interface: "reads",
+          reasons: ["signature"],
+          symbols: ["getJob"],
+          impact: "signature",
+          signatures: [
+            { symbol: "getJob", before: "function getJob(id: number): Job", after: "function getJob(id: string): Job" },
+          ],
+        },
+        { interface: "writes", reasons: ["binding-lost"], symbols: ["saveJob"], impact: "breaking", signatures: [] },
+      ]),
+    ).split("\n");
+    expect(lines).toContain("  contract touched: reads [signature changed] (signature: getJob)");
+    expect(lines).toContain("    getJob: function getJob(id: number): Job -> function getJob(id: string): Job");
+    expect(lines).toContain("  contract touched: writes [breaks callers] (binding-lost: saveJob)");
+  });
+
+  it("prints a contract stored before impacts as before", () => {
+    expect(prettyChange(change([{ interface: "reads", reasons: ["body"], symbols: ["getJob"] }]))).toContain(
+      "  contract touched: reads (body: getJob)",
+    );
+  });
+});

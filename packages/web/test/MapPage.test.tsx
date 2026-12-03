@@ -401,8 +401,11 @@ describe("MapPage in a review", () => {
     fireEvent.click(line(/^New surface: warm/));
     expect(panel().textContent).toContain("New surface: warm is used across components");
     await back();
-    fireEvent.click(line(/^Contract touched: Read models/));
-    expect(panel().textContent).toContain("Contract touched in this change (body: getJob)");
+    fireEvent.click(line(/^Contract touched: Read models — signature changed/));
+    expect(panel().textContent).toContain(
+      "Contract touched in this change — signature changed (body, signature: getJob).",
+    );
+    expect(panel().textContent).toContain("function getJob(id: string): Job");
     await back();
     fireEvent.click(line(/^Changed: Operator API/));
     expect(panel().textContent).toContain("New call sites");

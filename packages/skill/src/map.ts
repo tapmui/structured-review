@@ -29,7 +29,13 @@ export interface MapChangeSummary {
   removedComponents: string[];
   crossings: { interface: string; requirer: string; status: string; added: unknown[]; removed: unknown[] }[];
   surfaces: { provider: string; requirers: string[]; symbol: string; references: number }[];
-  touched: { interface: string; reasons: string[]; symbols: string[] }[];
+  touched: {
+    interface: string;
+    reasons: string[];
+    symbols: string[];
+    impact?: string;
+    signatures?: { symbol: string; before: string; after: string }[];
+  }[];
   unmapped: { component: string | null; files: string[] }[];
 }
 export interface MapEvidence {
@@ -158,6 +164,24 @@ function plannedLine(planned: MapCheckReport["planned"]): string[] {
 
 const short = (sha: string) => sha.slice(0, 7);
 
+const IMPACT_LABELS: Record<string, string> = {
+  breaking: "breaks callers",
+  signature: "signature changed",
+  additive: "additive",
+  internal: "internal",
+  unknown: "effect unknown",
+};
+
+/** A touched contract's line, with its impact when the map records one, and its changed signatures. */
+function touchedLines(t: MapChangeSummary["touched"][number]): string[] {
+  const reasons = `${t.reasons.join(", ")}${t.symbols.length ? `: ${t.symbols.join(", ")}` : ""}`;
+  const label = t.impact ? IMPACT_LABELS[t.impact] : undefined;
+  const head = label
+    ? `  contract touched: ${t.interface} [${label}] (${reasons})`
+    : `  contract touched: ${t.interface} (${reasons})`;
+  return [head, ...(t.signatures ?? []).map((s) => `    ${s.symbol}: ${s.before} -> ${s.after}`)];
+}
+
 export function prettyChange(change: MapChangeSummary): string {
   const sites = (n: number) => plural(n, "call site");
   const crossing = (c: MapChangeSummary["crossings"][number]) =>
@@ -174,10 +198,7 @@ export function prettyChange(change: MapChangeSummary): string {
       (s) =>
         `  new surface: ${s.symbol} of ${s.provider}, used by ${s.requirers.join(", ")} (${plural(s.references, "reference")})`,
     ),
-    ...change.touched.map(
-      (t) =>
-        `  contract touched: ${t.interface} (${t.reasons.join(", ")}${t.symbols.length ? `: ${t.symbols.join(", ")}` : ""})`,
-    ),
+    ...change.touched.flatMap(touchedLines),
     ...change.unmapped.map(
       (u) => `  not placed ${u.component ? `under ${u.component}` : "in any component"}: ${u.files.join(", ")}`,
     ),

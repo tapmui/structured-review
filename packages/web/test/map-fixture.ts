@@ -175,7 +175,17 @@ export function fixtureChange(): MapChange {
     ],
     delegations: [{ interface: "new:store:src/store/cache.ts:warm", side: "required", outer: "core", inner: "engine" }],
     removedDelegations: [],
-    touched: [{ interface: "reads", reasons: ["body"], symbols: ["getJob"] }],
+    touched: [
+      {
+        interface: "reads",
+        reasons: ["body", "signature"],
+        symbols: ["getJob"],
+        impact: "signature",
+        signatures: [
+          { symbol: "getJob", before: "function getJob(id: number): Job", after: "function getJob(id: string): Job" },
+        ],
+      },
+    ],
     unmapped: [{ component: "orchestrator", files: ["src/main.ts"] }],
   };
 }

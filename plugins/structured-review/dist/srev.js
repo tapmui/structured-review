@@ -532,6 +532,19 @@ function plannedLine(planned) {
   ];
 }
 var short = (sha) => sha.slice(0, 7);
+var IMPACT_LABELS = {
+  breaking: "breaks callers",
+  signature: "signature changed",
+  additive: "additive",
+  internal: "internal",
+  unknown: "effect unknown"
+};
+function touchedLines(t) {
+  const reasons = `${t.reasons.join(", ")}${t.symbols.length ? `: ${t.symbols.join(", ")}` : ""}`;
+  const label = t.impact ? IMPACT_LABELS[t.impact] : void 0;
+  const head = label ? `  contract touched: ${t.interface} [${label}] (${reasons})` : `  contract touched: ${t.interface} (${reasons})`;
+  return [head, ...(t.signatures ?? []).map((s) => `    ${s.symbol}: ${s.before} -> ${s.after}`)];
+}
 function prettyChange(change) {
   const sites = (n) => plural(n, "call site");
   const crossing = (c) => c.status === "changed" ? `  changed dependency: ${c.requirer} -> ${c.interface} (+${c.added.length} / -${c.removed.length} call sites)` : `  ${c.status} dependency: ${c.requirer} -> ${c.interface} (${sites(c.status === "new" ? c.added.length : c.removed.length)})`;
@@ -544,9 +557,7 @@ function prettyChange(change) {
     ...change.surfaces.map(
       (s) => `  new surface: ${s.symbol} of ${s.provider}, used by ${s.requirers.join(", ")} (${plural(s.references, "reference")})`
     ),
-    ...change.touched.map(
-      (t) => `  contract touched: ${t.interface} (${t.reasons.join(", ")}${t.symbols.length ? `: ${t.symbols.join(", ")}` : ""})`
-    ),
+    ...change.touched.flatMap(touchedLines),
     ...change.unmapped.map(
       (u) => `  not placed ${u.component ? `under ${u.component}` : "in any component"}: ${u.files.join(", ")}`
     )
