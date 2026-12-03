@@ -1,0 +1,759 @@
+{
+  "title": "Structured Review",
+  "components": [
+    {
+      "id": "skill",
+      "name": "Review orchestration",
+      "parent": null,
+      "paths": ["packages/skill/"],
+      "meaning": "The agent's side of a review: the skill instructions and the srev commands that set a review up, plan it, model the component map and harvest the comments"
+    },
+    {
+      "id": "server",
+      "name": "Review hub",
+      "parent": null,
+      "paths": ["packages/server/"],
+      "meaning": "The single stateful backend: reads the repository, indexes its code, keeps sessions, plans, marks, comments and component maps, and serves them to the agent and the reviewer"
+    },
+    {
+      "id": "web",
+      "name": "Review walk-through",
+      "parent": null,
+      "paths": ["packages/web/"],
+      "meaning": "What the reviewer sees: the plan, the diffs along the call graph, comments, review marks and the component map"
+    },
+    {
+      "id": "tooling",
+      "name": "Quality harness and packaging",
+      "parent": null,
+      "paths": ["scripts/", "tests/", "playwright.config.ts", "vitest.config.ts", "vitest.mutation.config.ts"],
+      "meaning": "Verification gates, security scans, the demo and the build of both plugin packages; code around the product"
+    },
+    {
+      "id": "agent",
+      "name": "Coding agent",
+      "parent": null,
+      "meaning": "Claude Code or Codex following the skills: interprets intent, writes plans and component models",
+      "external": true
+    },
+    {
+      "id": "reviewer",
+      "name": "Reviewer",
+      "parent": null,
+      "meaning": "The person who walks the review in a browser",
+      "external": true
+    },
+    {
+      "id": "git",
+      "name": "Git",
+      "parent": null,
+      "meaning": "The reviewed repository's version control, run as the git command",
+      "external": true
+    },
+    {
+      "id": "indexers",
+      "name": "SCIP indexers",
+      "parent": null,
+      "meaning": "scip-typescript, scip-python, scip-java and scip-dotnet, run as child processes",
+      "external": true
+    },
+    {
+      "id": "crg",
+      "name": "code-review-graph",
+      "parent": null,
+      "meaning": "The alternative external graph source selected with GRAPH_PROVIDER=crg",
+      "external": true
+    },
+    {
+      "id": "skill.commands",
+      "name": "Review commands",
+      "parent": "skill",
+      "paths": ["packages/skill/src/cli.ts", "packages/skill/src/status.ts", "packages/skill/src/shape.ts"],
+      "meaning": "The srev commands for a review: session, context, shape, plan, diff, status, comments and wait, with their output for agents and people"
+    },
+    {
+      "id": "skill.map-commands",
+      "name": "Component map commands",
+      "parent": "skill",
+      "paths": ["packages/skill/src/map.ts"],
+      "meaning": "srev map: evidence, the fidelity check, submit, read and export of a component map"
+    },
+    {
+      "id": "skill.hub-client",
+      "name": "Hub requests",
+      "parent": "skill",
+      "paths": ["packages/skill/src/api.ts", "packages/skill/src/index.ts"],
+      "meaning": "Typed requests to the hub and the planning views built from its answers (compact context, merge suggestions, plan references)"
+    },
+    {
+      "id": "skill.hub-lifecycle",
+      "name": "Hub lifecycle",
+      "parent": "skill",
+      "paths": ["packages/skill/src/serve.ts", "packages/skill/src/gc.ts"],
+      "meaning": "Starts or reuses the hub for a repository, checks its identity, and removes a repository's hub state"
+    },
+    {
+      "id": "skill.build",
+      "name": "Build configuration",
+      "parent": "skill",
+      "paths": ["packages/skill/vitest.config.ts"],
+      "meaning": "Test runner configuration",
+      "utility": true
+    },
+    {
+      "id": "server.service",
+      "name": "Request handling",
+      "parent": "server",
+      "paths": [
+        "packages/server/src/routes/",
+        "packages/server/src/app.ts",
+        "packages/server/src/index.ts",
+        "packages/server/src/static.ts",
+        "packages/server/src/request-security.ts",
+        "packages/server/src/validate.ts",
+        "packages/server/src/context.ts"
+      ],
+      "meaning": "Answers the agent's and the browser's requests: creates sessions, accepts plans, serves items, diffs, marks, comments and maps; starts the hub, validates requests and admits only local callers"
+    },
+    {
+      "id": "server.state",
+      "name": "Review state",
+      "parent": "server",
+      "paths": ["packages/server/src/repo/", "packages/server/src/db/"],
+      "meaning": "Keeps sessions, review items and their edges, plan units, marks, comments and stored maps in SQLite, with versioned migrations. One store for all request handling: the server owns persistence as a whole (docs/architecture.md, Persistence and distribution)"
+    },
+    {
+      "id": "server.repository",
+      "name": "Repository reading",
+      "parent": "server",
+      "paths": ["packages/server/src/diff.ts", "packages/server/src/staleness.ts"],
+      "meaning": "Reads the reviewed working tree through git: changed files and ranges, diff text, content fingerprints and session staleness"
+    },
+    {
+      "id": "server.graph",
+      "name": "Code graph",
+      "parent": "server",
+      "paths": ["packages/server/src/graph/", "packages/server/src/flows.ts"],
+      "meaning": "Indexes the code behind the GraphProvider boundary (SCIP by default, CRG and a stub): change subgraphs, flows, file dependencies and the symbol reference index"
+    },
+    {
+      "id": "server.plan",
+      "name": "Review plan",
+      "parent": "server",
+      "paths": [
+        "packages/server/src/attach.ts",
+        "packages/server/src/coverage.ts",
+        "packages/server/src/plan-membership.ts",
+        "packages/server/src/residuals.ts"
+      ],
+      "meaning": "Decides what a review holds and how complete it is: residual items, plan membership, attachments and coverage arithmetic"
+    },
+    {
+      "id": "server.shape",
+      "name": "Change shape",
+      "parent": "server",
+      "paths": ["packages/server/src/change-shape.ts", "packages/server/src/component-map.ts"],
+      "meaning": "Groups a change by the repository's components, from its component manifest, committed map or project roots: touched components, changed contracts and consumers outside the change"
+    },
+    {
+      "id": "server.map",
+      "name": "Component map",
+      "parent": "server",
+      "paths": ["packages/server/src/map/"],
+      "meaning": "Gives evidence for a component model, checks the model against the reference index, joins a committed map, compares a review's base with its head and exports the stored map"
+    },
+    {
+      "id": "server.shared",
+      "name": "Shared helpers and types",
+      "parent": "server",
+      "paths": ["packages/server/src/types.ts", "packages/server/src/util.ts", "packages/server/src/globs.ts"],
+      "meaning": "Domain types, ids, test-file detection and glob matching",
+      "utility": true
+    },
+    {
+      "id": "server.build",
+      "name": "Build configuration",
+      "parent": "server",
+      "paths": ["packages/server/vitest.config.ts"],
+      "meaning": "Test runner configuration",
+      "utility": true
+    },
+    {
+      "id": "web.shell",
+      "name": "Session selection",
+      "parent": "web",
+      "paths": [
+        "packages/web/src/App.tsx",
+        "packages/web/src/main.tsx",
+        "packages/web/src/session-resolution.ts",
+        "packages/web/src/components/SessionPicker.tsx"
+      ],
+      "meaning": "Opens the right session and view from the URL, offers the session list and frames the review and the map"
+    },
+    {
+      "id": "web.walk",
+      "name": "Review walk",
+      "parent": "web",
+      "paths": [
+        "packages/web/src/components/",
+        "packages/web/src/walk-order.ts",
+        "packages/web/src/orphan-layout.ts",
+        "packages/web/src/residual-kind.ts"
+      ],
+      "meaning": "Walks the reviewer through the plan: units, diffs, relations, comments, review marks and the change shape, in walk order"
+    },
+    {
+      "id": "web.map",
+      "name": "Component map view",
+      "parent": "web",
+      "paths": ["packages/web/src/map/", "packages/web/src/map-export.tsx"],
+      "meaning": "Draws a stored component map level by level with its check report and a review's change marks; also the entry of the exported page"
+    },
+    {
+      "id": "web.data",
+      "name": "Hub data",
+      "parent": "web",
+      "paths": ["packages/web/src/api/"],
+      "meaning": "Fetches and caches the hub's data and sends the reviewer's marks, comments and plan edits; the only path from the browser to the hub"
+    },
+    {
+      "id": "web.place",
+      "name": "Reviewer's place",
+      "parent": "web",
+      "paths": ["packages/web/src/store/", "packages/web/src/navigation.ts"],
+      "meaning": "Where the reviewer is: current item, layout preferences and the session and map URLs"
+    },
+    {
+      "id": "web.build",
+      "name": "Build configuration",
+      "parent": "web",
+      "paths": ["packages/web/vite.config.ts", "packages/web/vite.export.config.ts", "packages/web/vitest.config.ts"],
+      "meaning": "Bundling of the review application and of the exported map page; test runner configuration",
+      "utility": true
+    },
+    {
+      "id": "web.test-support",
+      "name": "Test support",
+      "parent": "web",
+      "paths": ["packages/web/test/", "packages/web/src/test/"],
+      "meaning": "Fixtures and setup shared by the web tests"
+    }
+  ],
+  "interfaces": [
+    {
+      "id": "review-commands",
+      "name": "Review commands",
+      "provider": "skill",
+      "requirers": ["agent"],
+      "kind": "cli",
+      "meaning": "The srev commands the agent runs, with JSON on stdout. The agent reads the skill instructions (skill.md, component-map.md) beside them",
+      "evidence": ["packages/skill/src/cli.ts"]
+    },
+    {
+      "id": "review-pages",
+      "name": "Review pages",
+      "provider": "web",
+      "requirers": ["reviewer"],
+      "kind": "browser",
+      "meaning": "The review walk and the component map as pages in the reviewer's browser",
+      "evidence": ["packages/web/src/main.tsx", "packages/web/src/map-export.tsx"]
+    },
+    {
+      "id": "sessions-and-plans",
+      "name": "Sessions and plans",
+      "provider": "server",
+      "requirers": ["skill", "web"],
+      "kind": "http",
+      "meaning": "Create, list, read and delete sessions; submit a plan and edit its units (/api/sessions, /:id/plan, /:id/units)",
+      "evidence": [
+        "packages/server/src/routes/sessions.ts",
+        "packages/skill/src/api.ts",
+        "packages/web/src/api/client.ts"
+      ]
+    },
+    {
+      "id": "changed-items",
+      "name": "Changed items and review marks",
+      "provider": "server",
+      "requirers": ["skill", "web"],
+      "kind": "http",
+      "meaning": "A session's changed items with their diffs, context, flows and file changes, and the reviewed marks on them (/:id/nodes, /:id/flows, /:id/changes)",
+      "evidence": [
+        "packages/server/src/routes/nodes.ts",
+        "packages/server/src/routes/flows.ts",
+        "packages/server/src/routes/changes.ts",
+        "packages/skill/src/api.ts",
+        "packages/web/src/api/client.ts"
+      ]
+    },
+    {
+      "id": "review-comments",
+      "name": "Review comments",
+      "provider": "server",
+      "requirers": ["skill", "web"],
+      "kind": "http",
+      "meaning": "Comments on items and on the review, and their export for the agent (/:id/comments, /:id/export)",
+      "evidence": [
+        "packages/server/src/routes/comments.ts",
+        "packages/skill/src/api.ts",
+        "packages/web/src/api/client.ts"
+      ]
+    },
+    {
+      "id": "change-shape",
+      "name": "Change shape",
+      "provider": "server",
+      "requirers": ["skill", "web"],
+      "kind": "http",
+      "meaning": "Components a change touches, contracts it changes and consumers outside it (/:id/shape)",
+      "evidence": ["packages/server/src/routes/shape.ts", "packages/skill/src/api.ts", "packages/web/src/api/client.ts"]
+    },
+    {
+      "id": "component-maps",
+      "name": "Component maps",
+      "provider": "server",
+      "requirers": ["skill", "web"],
+      "kind": "http",
+      "meaning": "Evidence for a model, the fidelity check, the stored map with its change, and its export (/:id/map)",
+      "evidence": ["packages/server/src/routes/map.ts", "packages/skill/src/map.ts", "packages/web/src/api/client.ts"]
+    },
+    {
+      "id": "hub-control",
+      "name": "Hub identity and lifetime",
+      "provider": "server",
+      "requirers": ["skill"],
+      "kind": "process, http, files",
+      "meaning": "Which repository a hub serves (/health), starting it as a detached process, stopping it (/api/shutdown) and removing a stopped hub's database and logs",
+      "evidence": [
+        "packages/server/src/app.ts",
+        "packages/server/src/index.ts",
+        "packages/skill/src/serve.ts",
+        "packages/skill/src/api.ts",
+        "packages/skill/src/gc.ts"
+      ]
+    },
+    {
+      "id": "built-pages",
+      "name": "Built pages",
+      "provider": "web",
+      "requirers": ["server"],
+      "kind": "files",
+      "meaning": "The built review application the hub serves and the export bundle it inlines into an exported map page. Together with the hub's HTTP interfaces this makes web and server require each other; docs/architecture.md allows both directions (the web uses the hub, the hub serves the built application)",
+      "evidence": [
+        "packages/server/src/static.ts",
+        "packages/server/src/map/export.ts",
+        "packages/web/vite.config.ts",
+        "packages/web/vite.export.config.ts"
+      ]
+    },
+    {
+      "id": "repository-contents",
+      "name": "Repository contents and history",
+      "provider": "git",
+      "requirers": ["server", "skill"],
+      "kind": "process",
+      "meaning": "Repository root, refs, tracked files, diffs against the base and base checkouts, read by running git",
+      "evidence": ["packages/server/src/diff.ts", "packages/server/src/map/base.ts", "packages/skill/src/serve.ts"]
+    },
+    {
+      "id": "code-indexes",
+      "name": "Code indexes",
+      "provider": "indexers",
+      "requirers": ["server"],
+      "kind": "process",
+      "meaning": "One SCIP index per project root: definitions, references, relationships and signatures",
+      "evidence": [
+        "packages/server/src/graph/scip.ts",
+        "packages/server/src/graph/scip-dotnet.ts",
+        "packages/server/src/graph/python-env.ts"
+      ]
+    },
+    {
+      "id": "external-graph",
+      "name": "External code graph",
+      "provider": "crg",
+      "requirers": ["server"],
+      "kind": "process",
+      "meaning": "Change subgraph and flows from code-review-graph",
+      "evidence": ["packages/server/src/graph/crg.ts"]
+    },
+    {
+      "id": "skill.hub-data",
+      "name": "Review data and planning views",
+      "provider": "skill.hub-client",
+      "requirers": ["skill.commands"],
+      "meaning": "Sessions, context, flows, items, diffs, shape, comments and plan submission, with the compact planning views and plan-file resolution",
+      "bind": [
+        "DEFAULT_BASE_URL",
+        "briefContext",
+        "compactContext",
+        "packages/skill/src/api.ts:createSession",
+        "defaultPartition",
+        "packages/skill/src/api.ts:deleteSession",
+        "packages/skill/src/api.ts:exportComments",
+        "getChanges",
+        "packages/skill/src/api.ts:getFlows",
+        "packages/skill/src/api.ts:getNodeDiff",
+        "packages/skill/src/api.ts:getNodes",
+        "getSessionInfo",
+        "packages/skill/src/api.ts:getShape",
+        "packages/skill/src/api.ts:listSessions",
+        "parsePlanFile",
+        "resolveBaseAlias",
+        "resolvePlanRefs",
+        "suggestMerges",
+        "writePlan"
+      ]
+    },
+    {
+      "id": "skill.hub-shutdown",
+      "name": "Hub shutdown",
+      "provider": "skill.hub-client",
+      "requirers": ["skill.commands", "skill.hub-lifecycle"],
+      "meaning": "Asks the hub to stop",
+      "bind": ["shutdownHub"]
+    },
+    {
+      "id": "skill.review-opening",
+      "name": "Review opening",
+      "provider": "skill.hub-client",
+      "requirers": ["skill.commands", "skill.map-commands"],
+      "meaning": "The review's URL, and a page opened in the user's browser",
+      "bind": ["uiUrl", "launchUI", "openInBrowser"]
+    },
+    {
+      "id": "skill.hub-availability",
+      "name": "Hub availability and cleanup",
+      "provider": "skill.hub-lifecycle",
+      "requirers": ["skill.commands"],
+      "meaning": "A running hub for the repository; removal of one repository's hub state or of every stale one",
+      "bind": ["ensureServer", "gcRepo", "gcSweep"]
+    },
+    {
+      "id": "skill.map-command-set",
+      "name": "Map commands",
+      "provider": "skill.map-commands",
+      "requirers": ["skill.commands"],
+      "meaning": "The srev map subcommands",
+      "bind": ["MAP_COMMANDS"]
+    },
+    {
+      "id": "server.sessions-and-plan",
+      "name": "Sessions and plan units",
+      "provider": "server.state",
+      "requirers": ["server.service"],
+      "meaning": "Session records with their pinned base, status and overview; the plan's units, labels and order",
+      "bind": [
+        "packages/server/src/repo/sessions.ts:createSession",
+        "getSession",
+        "packages/server/src/repo/sessions.ts:listSessions",
+        "packages/server/src/repo/sessions.ts:deleteSession",
+        "diffBase",
+        "updateSessionOverview",
+        "updateSessionStatus",
+        "createUnit",
+        "deleteUnit",
+        "getUnitsBySession",
+        "setUnitPositions",
+        "updateUnitLabel"
+      ]
+    },
+    {
+      "id": "server.items-and-marks",
+      "name": "Review items and marks",
+      "provider": "server.state",
+      "requirers": ["server.service"],
+      "meaning": "Changed items, the edges between them and their review marks, singly and in bulk",
+      "bind": [
+        "createNode",
+        "getNode",
+        "getNodeNeighbors",
+        "getNodesBySession",
+        "insertEdges",
+        "getTestEdges",
+        "updateNodeReviewStatus",
+        "bulkUpdateNodeReviewStatus",
+        "BulkNodeError#*"
+      ]
+    },
+    {
+      "id": "server.comment-records",
+      "name": "Comments",
+      "provider": "server.state",
+      "requirers": ["server.service"],
+      "meaning": "Comments on items and on the review, and their export",
+      "bind": [
+        "createComment",
+        "deleteComment",
+        "packages/server/src/repo/comments.ts:exportComments",
+        "getComment",
+        "getCommentsBySession",
+        "nodeHasComments",
+        "updateCommentText"
+      ]
+    },
+    {
+      "id": "server.stored-maps",
+      "name": "Stored component maps",
+      "provider": "server.state",
+      "requirers": ["server.service"],
+      "meaning": "The checked map of a session",
+      "bind": ["getMap", "saveMap"]
+    },
+    {
+      "id": "server.storage",
+      "name": "Storage and atomic writes",
+      "provider": "server.state",
+      "requirers": ["server.service"],
+      "meaning": "Opens the database and runs session and plan writes as one transaction",
+      "bind": ["createDatabase", "DB#transaction"]
+    },
+    {
+      "id": "server.table-queries",
+      "name": "Table queries",
+      "provider": "server.state",
+      "requirers": [],
+      "meaning": "Prepared SQL statements on the review tables; the repositories' own tool",
+      "bind": ["DB#prepare", "Statement#*"]
+    },
+    {
+      "id": "server.repository-facts",
+      "name": "Repository facts",
+      "provider": "server.repository",
+      "requirers": ["server.service", "server.graph", "server.map"],
+      "meaning": "Repository root, refs and head, branch, commit subjects, tracked files, and git failures",
+      "bind": [
+        "repoRoot",
+        "resolveRef",
+        "gitHeadSha",
+        "currentBranch",
+        "commitSubjects",
+        "directoryExistsAt",
+        "trackedFiles",
+        "GitError#*"
+      ]
+    },
+    {
+      "id": "server.changed-ranges",
+      "name": "Changed files and ranges",
+      "provider": "server.repository",
+      "requirers": ["server.service", "server.graph", "server.plan"],
+      "meaning": "Which files and line ranges differ from the base",
+      "bind": [
+        "changedFiles",
+        "changedFilesStrict",
+        "changedFileStatuses",
+        "fileChangedRanges",
+        "rangesOverlap",
+        "subtractRanges"
+      ]
+    },
+    {
+      "id": "server.diff-text",
+      "name": "Diff text",
+      "provider": "server.repository",
+      "requirers": ["server.service"],
+      "meaning": "An item's or a file's diff, expanded context, comment anchors, change statistics and signatures",
+      "bind": [
+        "packages/server/src/diff.ts:getNodeDiff",
+        "getNodeDiffForRanges",
+        "fileUnifiedDiff",
+        "expandedContextSlice",
+        "anchorRowRange",
+        "formatHunkSnippet",
+        "nodeChangeStats",
+        "nodeSignature"
+      ]
+    },
+    {
+      "id": "server.freshness",
+      "name": "Content fingerprints and staleness",
+      "provider": "server.repository",
+      "requirers": ["server.service", "server.graph"],
+      "meaning": "Fingerprints of the working tree and its subtrees, and whether a session still matches them",
+      "bind": ["repoFingerprint", "subtreeFingerprint", "snapshot", "staleness"]
+    },
+    {
+      "id": "server.change-graph",
+      "name": "Change graph and flows",
+      "provider": "server.graph",
+      "requirers": ["server.service"],
+      "meaning": "The changed nodes and edges, flows, file dependencies and index warnings, through GraphProvider; indexing failures",
+      "bind": [
+        "GraphProvider#getChangeSubgraph",
+        "GraphProvider#getFlows",
+        "GraphProvider#getFileRequires",
+        "GraphProvider#getIndexWarnings",
+        "IndexError#*",
+        "sourceReader"
+      ]
+    },
+    {
+      "id": "server.reference-index",
+      "name": "Symbol reference index",
+      "provider": "server.graph",
+      "requirers": ["server.service", "server.map"],
+      "meaning": "Named definitions and the cross-file references between them, through GraphProvider",
+      "bind": ["GraphProvider#getReferenceIndex", "symbolName"]
+    },
+    {
+      "id": "server.provider-choice",
+      "name": "Graph provider choice",
+      "provider": "server.graph",
+      "requirers": ["server.service"],
+      "meaning": "The SCIP, CRG and stub providers the hub picks from when it starts",
+      "bind": ["ScipGraphProvider#*", "CrgGraphProvider#*", "StubGraphProvider#*"]
+    },
+    {
+      "id": "server.project-roots",
+      "name": "Project roots",
+      "provider": "server.graph",
+      "requirers": ["server.service", "server.shape"],
+      "meaning": "Project roots found from language markers",
+      "bind": ["findMarkerRoots"]
+    },
+    {
+      "id": "server.model-check",
+      "name": "Model evidence and check",
+      "provider": "server.map",
+      "requirers": ["server.service"],
+      "meaning": "Evidence for writing a model and the fidelity check that resolves it",
+      "bind": ["buildEvidence", "checkMap"]
+    },
+    {
+      "id": "server.map-change",
+      "name": "Base index and change",
+      "provider": "server.map",
+      "requirers": ["server.service"],
+      "meaning": "The index of a review's base commit and the change between base and head on the map",
+      "bind": ["BaseIndexes#*", "objectType", "compareVersions"]
+    },
+    {
+      "id": "server.map-page",
+      "name": "Exported map page",
+      "provider": "server.map",
+      "requirers": ["server.service"],
+      "meaning": "A stored map as one self-contained HTML page",
+      "bind": ["exportPage", "loadExportAssets"]
+    },
+    {
+      "id": "server.committed-map",
+      "name": "Committed map",
+      "provider": "server.map",
+      "requirers": ["server.service", "server.shape"],
+      "meaning": "The repository's component-map.json joined into one model, and its components for the shape of a change",
+      "bind": ["MAP_FILE", "loadRepositoryMap", "parseMapModel", "componentsOfModel"]
+    },
+    {
+      "id": "server.shape-of-change",
+      "name": "Shape of a change",
+      "provider": "server.shape",
+      "requirers": ["server.service"],
+      "meaning": "The component manifest and the change grouped by component",
+      "bind": ["loadComponentMap", "buildChangeShape"]
+    },
+    {
+      "id": "server.plan-membership",
+      "name": "Plan membership and attachments",
+      "provider": "server.plan",
+      "requirers": ["server.service"],
+      "meaning": "Which items each unit holds, and the tests and supporting items attached to them",
+      "bind": ["resolvePlanMembership", "deriveAttachments", "countedAttachmentIds"]
+    },
+    {
+      "id": "server.coverage",
+      "name": "Coverage",
+      "provider": "server.plan",
+      "requirers": ["server.service"],
+      "meaning": "How much of the change the plan and the marks cover",
+      "bind": ["flowEntries", "computeCoverage"]
+    },
+    {
+      "id": "server.residual-items",
+      "name": "Residual items",
+      "provider": "server.plan",
+      "requirers": ["server.service"],
+      "meaning": "Changed text outside every graph node",
+      "bind": ["computeResiduals"]
+    },
+    {
+      "id": "web.review-reads",
+      "name": "Sessions and changed items",
+      "provider": "web.data",
+      "requirers": ["web.shell", "web.walk", "web.map"],
+      "meaning": "The session list, a session with its plan, its items, flows and change shape",
+      "bind": [
+        "useSessions",
+        "useSession",
+        "useNodes",
+        "useNode",
+        "useFlows",
+        "useShape",
+        "packages/web/src/api/client.ts:api"
+      ]
+    },
+    {
+      "id": "web.review-writes",
+      "name": "Marks, comments and plan edits",
+      "provider": "web.data",
+      "requirers": ["web.walk"],
+      "meaning": "The reviewer's marks, comments and unit edits, and the comments read back",
+      "bind": [
+        "useComments",
+        "useCreateComment",
+        "useUpdateComment",
+        "useDeleteComment",
+        "useUpdateNodeStatus",
+        "useBulkUpdateNodeStatus",
+        "useUpdateUnit"
+      ]
+    },
+    {
+      "id": "web.map-data",
+      "name": "Stored map",
+      "provider": "web.data",
+      "requirers": ["web.shell", "web.map"],
+      "meaning": "The session's component map, or that it has none",
+      "bind": ["useMap", "ApiError#*"]
+    },
+    {
+      "id": "web.position",
+      "name": "Position and layout",
+      "provider": "web.place",
+      "requirers": ["web.shell", "web.walk", "web.map"],
+      "meaning": "Current item and layout state, session and map URLs, navigation between them",
+      "bind": ["useUIStore", "navigateToSession", "sessionUrl", "mapUrl"]
+    },
+    {
+      "id": "web.walk-order",
+      "name": "Walk order",
+      "provider": "web.walk",
+      "requirers": ["web.map"],
+      "meaning": "The order in which the review walks its items",
+      "bind": ["buildWalkOrder"]
+    },
+    {
+      "id": "web.review-view",
+      "name": "Review view",
+      "provider": "web.walk",
+      "requirers": ["web.shell"],
+      "meaning": "The plan beside the current item",
+      "bind": ["SplitLayout"]
+    },
+    {
+      "id": "web.map-page",
+      "name": "Map page",
+      "provider": "web.map",
+      "requirers": ["web.shell"],
+      "meaning": "The session's map page",
+      "bind": ["MapPage"]
+    }
+  ],
+  "undeclared": [
+    {
+      "interface": "server.table-queries",
+      "requirer": "server.service",
+      "reason": "Every other query lives in repo/, and repo/edges.ts owns the edges table; routes/nodes.ts (GET /:id/nodes) reads edges with its own SQL instead of going through the repositories"
+    }
+  ]
+}
