@@ -14,6 +14,7 @@ in [review experience direction](review-experience-direction.md).
 | More selective cache invalidation | Per-job working-tree inputs are language-scoped, but the committed subtree hash can change for unrelated languages | Measure avoidable reindexing before replacing that component with a hash of language-relevant committed files |
 | External index inputs | User-global Maven configuration, JDK changes, and other external toolchain state are not fully represented in cache keys | Establish which external changes need explicit invalidation or a restart/bypass instruction |
 | Gradle validation | Discovery recognizes Gradle markers; Java launch delegates build handling to the external indexer | Add a real Gradle fixture and toolchain matrix before asserting parity with the Maven integration path |
+| Repeatable indexing beyond TypeScript | `scip-determinism.test.ts` proves that two independent scip-typescript runs give the same reference index; Python, Java and C# are not covered | Add the same two-run comparison per indexer before relying on base/head differences in those languages |
 | Attachment overrides | File-level heuristics may choose an unhelpful parent; explicit plan membership currently takes precedence | Gather misattachment examples before adding pin/exclude UI or a new persistence contract |
 
 Implementation references: [root discovery](../packages/server/src/graph/roots.ts),
