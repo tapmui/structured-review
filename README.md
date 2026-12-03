@@ -165,8 +165,9 @@ a new feature with an established one and with the project's documented conventi
 
 The shape of the change shows where the change sits. Describe your repository's
 components, their contracts and their consumers in a
-[component manifest](docs/component-manifest.md) to name them; without one,
-components are inferred from project roots. The shape doesn't yet list new
+[component manifest](docs/component-manifest.md) to name them, or commit a
+[component map](docs/component-map.md#a-map-the-repository-commits); without
+either, components are inferred from project roots. The shape doesn't yet list new
 dependencies, compare a change with an existing feature, or check architectural
 conventions. Use review notes to keep those questions visible. [Ideas for improving this part of review](docs/review-experience-direction.md)
 describe possible additions; they are proposals, not shipped features.
@@ -181,6 +182,11 @@ cross-component call in the code is covered by an interface or shown as an
 undeclared use. Ask your agent "Use component-map to map this codebase and
 open the map." See the [component map](docs/component-map.md) for the model,
 the checks and the limits.
+
+A component that exists only as a design can be mapped too: the skill draws
+it from its OpenSpec proposal or architecture document as planned parts,
+alone or beside the existing code. Ask "Use component-map to draw the design
+in openspec/changes/add-billing."
 
 ## What the review includes
 

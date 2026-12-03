@@ -8,7 +8,9 @@ the functions that implement them, and every connector is backed by call sites.
 
 The map is built per session by the `component-map` skill. An LLM writes the
 model from index evidence; the hub checks it against the code's references and
-stores it only when it matches. The hub never calls a model.
+stores it only when it matches. The hub never calls a model. Parts of a design
+that are not built yet can be drawn as
+[planned](#planned-components-and-interfaces).
 
 The skill builds the model top-down. It first lists what the system does, from
 the repository's design when there is one (OpenSpec specs and change designs,
@@ -137,6 +139,140 @@ without the review's items.
   stay ordinary. The requirer must be declared, and `component` must lie
   strictly inside it.
 
+## A map the repository commits
+
+A model can live in the repository instead of in one session. The hub reads
+`component-map.json` at the repository root, and a component in it can link to
+the file that holds its parts:
+
+```json
+{
+  "title": "Platform",
+  "components": [
+    {
+      "id": "orders",
+      "name": "Orders",
+      "parent": null,
+      "paths": ["services/orders/src/"],
+      "meaning": "Takes orders",
+      "map": "services/orders/component-map.json"
+    },
+    { "id": "shop", "name": "Shop", "parent": null, "external": true, "meaning": "Places orders" }
+  ],
+  "interfaces": [
+    {
+      "id": "order-intake",
+      "name": "Order intake",
+      "provider": "orders",
+      "requirers": ["shop"],
+      "kind": "http",
+      "meaning": "POST /orders",
+      "evidence": ["services/orders/src/api/routes.ts"]
+    }
+  ]
+}
+```
+
+`services/orders/component-map.json` describes only the inside of `orders`:
+
+```json
+{
+  "components": [
+    { "id": "api", "name": "Intake", "parent": null, "paths": ["src/api/"], "meaning": "Accepts orders" },
+    { "id": "store", "name": "Order book", "parent": null, "paths": ["src/store/"], "meaning": "Keeps orders" }
+  ],
+  "interfaces": [
+    {
+      "id": "order-book",
+      "name": "Order book",
+      "provider": "store",
+      "requirers": ["api"],
+      "meaning": "Saves and reads orders",
+      "bind": ["saveOrder", "src/store/read.ts:OrderReader#*"]
+    }
+  ]
+}
+```
+
+The hub joins the files into one model:
+
+- `map` is a path relative to the directory of the file that holds it. It must
+  stay inside the repository, and a file can be linked once.
+- A linked file's top-level components (`"parent": null`) become parts of the
+  linking component.
+- A linked file's `paths`, `evidence` files and `path/file.ts:name` bind
+  entries are relative to its own directory; `""` claims that directory.
+- A linked file's component and interface ids are prefixed with the linking
+  component's id and a dot (`orders.api`, `orders.order-book`). An id the file
+  does not define is left as it is.
+- The root file's title is the map's title. A linked file can link further.
+
+The root file alone is a valid model of the top level, so the overview does
+not depend on any service's internals. A linked file moves with its directory.
+
+`srev map check --session <id>` and `srev map submit --session <id>` without
+`--model` use the committed map and print the files they joined
+(`POST /api/sessions/<id>/map/repository/check`,
+`PUT /api/sessions/<id>/map/repository`). A file that cannot be joined is
+reported as a `model` issue. The page marks a stored committed map as
+"repository map" and names its files.
+
+The committed map describes the working tree and is checked against it. In a
+review session the hub applies the same model to the base commit as well,
+without requiring it to pass there, and stores the difference as the change:
+a part whose files the base lacks is added, a call the base lacks is a new
+dependency. A call across parts that the committed map does not declare fails
+the check, so the change has to update the map.
+
+Without a component manifest, the [shape of a change](component-manifest.md)
+takes its components from the committed map.
+
+## Planned components and interfaces
+
+A map can hold parts of a design that the code does not hold yet: a new
+component with its OpenSpec proposal, drawn alone or beside the existing
+system. The page draws planned parts in their own colour with a dashed
+outline.
+
+```json
+{ "id": "billing", "name": "Billing", "parent": "orchestrator", "planned": true, "meaning": "Invoices customers" },
+{ "id": "invoicing", "name": "Invoicing", "parent": "billing", "meaning": "Builds invoices" }
+```
+
+```json
+{
+  "id": "invoices",
+  "name": "Invoices",
+  "provider": "billing",
+  "requirers": ["api"],
+  "planned": true,
+  "meaning": "A customer's invoices",
+  "handledBy": ["invoicing"]
+}
+```
+
+- **Planned components** set `planned`. Their parts are planned with them.
+  `paths` are optional and say where the code will live.
+- **Planned interfaces** set `planned` and have no `bind` or `evidence`; their
+  requirers need no call sites. Every interface of a planned component is
+  planned.
+- **Declared delegation.** `handledBy` lists the parts inside the provider that
+  will handle a planned interface. `usedBy` lists the parts inside a requirer
+  that will use an interface; it is allowed on a planned interface, and on an
+  implemented one for parts that are planned.
+- **Planned requirers.** A planned component can be a declared requirer of an
+  implemented interface without call sites.
+
+The check has no code to compare planned elements with. It verifies their
+structure, refuses a planned component that owns indexed files, and reports
+how many components and interfaces are planned. Everything that is not planned
+is checked as usual. When the code exists, remove `planned` and add the
+bindings; the model then checks the implementation.
+
+A repository that holds only a design needs one commit for a session. Roots
+without sources of their language are not indexed, so the index is empty and
+the map consists of planned parts.
+
 ## The check
 
 A reference is a use of a function, method or value defined in another file,
@@ -154,10 +290,11 @@ The hub stores a map only when the check finds no issue:
 | model      | The model's structure: unknown ids, parent cycles, requirers that are not siblings, the utility and external rules                  |
 | coverage   | A reference between sibling components that no interface of the provider binds                                                      |
 | binding    | A bind entry that matches nothing or several files, or a symbol bound by two interfaces of one provider                             |
-| requirer   | A declared requirer of an in-process interface with no call sites, or with only call sites that scoped undeclared entries cover    |
+| requirer   | A declared requirer of an in-process interface with no call sites, or with only call sites that scoped undeclared entries cover     |
 | undeclared | A requirer using an interface without being declared or listed as undeclared with a reason, or an undeclared entry with no such use |
 | evidence   | A cross-process interface without evidence files, or with files that do not exist or lie outside the components it connects         |
 | utility    | A utility calling a visible component                                                                                               |
+| planned    | A planned component that owns indexed files                                                                                         |
 
 The report also lists, without blocking: unclaimed files (files under the
 mapped directories that no component claims, or that fall through to a
@@ -206,7 +343,8 @@ moved within a file is not marked. A call is marked only when its calling file
 or the called definition's file changed; a difference between files the change
 did not touch can only come from indexing the two checkouts (a workspace
 package that resolves in one of them) and is left out. A new or removed cross-process connection
-is not detected; only changes to its evidence files are.
+is not detected; only changes to its evidence files are. A cross-process
+interface is placed in the part that holds its evidence in the working tree.
 
 ## Languages and limits
 

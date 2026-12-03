@@ -1,6 +1,8 @@
+
 ---
+
 name: component-map
-description: Map a codebase's structure as a nested UML component diagram. Infers components and the interfaces they provide and require from index references, checks that every cross-component call is covered, and opens an interactive map with drill-down. Use when someone wants the structural overview of an unfamiliar codebase or subsystem.
+description: Map a codebase's structure as a nested UML component diagram. Infers components and the interfaces they provide and require from index references, checks that every cross-component call is covered, and opens an interactive map with drill-down. Also draws a component that exists only as a design (an OpenSpec proposal, an architecture document) as planned parts, alone or beside the existing code. Use when someone wants the structural overview of an unfamiliar codebase or subsystem, or wants to review the structure of a component before it is built.
 ---
 
 # Component map
@@ -20,6 +22,9 @@ refuses it until it matches how the code actually calls itself.
 5. Review the model's abstraction level, then store it and give the user the link (`srev map submit`)
 6. Revise it when the user says something is wrong (`srev map get`, check, submit)
 7. Export it as one HTML file when the user wants to share it (`srev map export`)
+
+When the user wants a map of something the code does not hold yet, follow
+[Mapping a design](#mapping-a-design).
 
 The map has to be true and it has to be logical. True: it matches how the code
 calls itself, so never weaken the model to make the check pass. Logical: each
@@ -46,13 +51,18 @@ Use this CLI for orchestration; never touch SQLite or hand-roll `curl`.
 srev serve [--repo <path>] [--port N]
 srev session create --branch HEAD --base empty      # whole-repository session for a map
 srev map evidence --session <id> [--within <path>] [--full]
-srev map check --session <id> --model <file.json>   # exit code 1 until the model passes
-srev map submit --session <id> --model <file.json> [--open]
+srev map check --session <id> [--model <file.json>]  # exit code 1 until the model passes
+srev map submit --session <id> [--model <file.json>] [--open]
+                                                    # without --model: the repository's component-map.json
 srev map get --session <id>                         # stored model, URL, staleness, report
 srev map export --session <id> [--out <file.html>]  # the stored map as one self-contained HTML page
 ```
 
 ## Steps
+
+When the repository commits a `component-map.json`, the map exists: follow
+[A map the repository commits](#a-map-the-repository-commits) and use the
+steps below only for what the user wants changed.
 
 1. `srev serve`, then reuse the user's review session if they have one, or
    create one with `srev session create --branch HEAD --base empty`. Relay
@@ -80,18 +90,18 @@ srev map export --session <id> [--out <file.html>]  # the stored map as one self
      and route/tool registrations (the cross-process surface);
    - `manifest`: the repository's own `.review-components.json`, when present;
    - `gaps`: index gaps.
-   `(outside)` stands for files outside the scope (with `--within`, the rest of
-   the repository). The brief form caps symbol lists (`+N more`); run `--full`
-   before writing bind entries so you see every symbol a surface needs.
-   Assign the candidates to your responsibilities. Directories are evidence
-   for the assignment: one directory can serve several responsibilities, and
-   one responsibility can span directories (list files or globs in `paths`).
-   When code fits no responsibility, the list is missing one or the code is
-   support (a utility or tooling); decide which. When a responsibility has no
-   code, tell the user.
-   For a large codebase, model the top level first, then run
-   `--within <dir>` for each component you nest, and repeat step 2 for its
-   parts, so each level stays readable.
+     `(outside)` stands for files outside the scope (with `--within`, the rest of
+     the repository). The brief form caps symbol lists (`+N more`); run `--full`
+     before writing bind entries so you see every symbol a surface needs.
+     Assign the candidates to your responsibilities. Directories are evidence
+     for the assignment: one directory can serve several responsibilities, and
+     one responsibility can span directories (list files or globs in `paths`).
+     When code fits no responsibility, the list is missing one or the code is
+     support (a utility or tooling); decide which. When a responsibility has no
+     code, tell the user.
+     For a large codebase, model the top level first, then run
+     `--within <dir>` for each component you nest, and repeat step 2 for its
+     parts, so each level stays readable.
 4. Write the model file (format below) and run `srev map check`. Read every
    issue and fix the model, then check again, until it prints
    `fidelity check: passed`.
@@ -108,13 +118,17 @@ srev map export --session <id> [--out <file.html>]  # the stored map as one self
    model, check and resubmit. A resubmission replaces the session's map.
 7. Sharing: when the user wants the map outside the hub (a page for the team,
    an attachment, a published artifact), run `srev map export --session <id>
-   --out <file.html>` and share that file. It draws the stored map without a
+--out <file.html>` and share that file. It draws the stored map without a
    hub and carries exactly what the check accepted, findings and reasons
    included. Never build a map page by hand or edit the exported file: a
    finding the model cannot express belongs in the model (see undeclared
    uses below), and a hand-made page loses the check.
 
 ## Mapping a review
+
+This section is for a model you write for one review. A repository that
+commits its map is handled in
+[A map the repository commits](#a-map-the-repository-commits).
 
 In a review session (a session with a base commit), the map describes the
 code before the change, and the hub marks the change on top of it. Evidence
@@ -141,6 +155,119 @@ and `srev map get` print it. Give the reviewer the link and point out the new
 dependencies and new surfaces; they are the structural questions of the
 review. The reviewer can open each changed part on the map and review its
 changed items from there.
+
+## A map the repository commits
+
+A repository can keep its map in its own files, so a review does not start by
+modelling. `component-map.json` at the repository root holds the top level:
+the services or packages, the external systems, and the interfaces between
+them. A component that has parts links to the file that holds them:
+
+```json
+{
+  "id": "orders",
+  "name": "Orders",
+  "parent": null,
+  "paths": ["services/orders/src/"],
+  "meaning": "Takes orders and keeps them until they are delivered",
+  "map": "services/orders/component-map.json"
+}
+```
+
+The linked file has the same format and describes only the inside of that
+component:
+
+- Its components with `"parent": null` are parts of the linking component.
+- Its `paths`, `evidence` files and `path/file.ts:name` bind entries are
+  relative to the directory the file is in.
+- Its ids are its own. On joining, the hub prefixes them with the linking
+  component's id (`api` becomes `orders.api`), so two services can each have
+  an `api` part. A linked file refers only to its own ids.
+- It has no external systems: those and every interface that leaves the
+  component belong to the file above. A part can link to a file of its own.
+
+When the repository has a `component-map.json`:
+
+- `srev map check --session <id>` and `srev map submit --session <id>`, with
+  no `--model`, join the files and use the result. They print the files read.
+- The committed map describes the working tree, so it is checked there, also
+  in a review session. A change that adds a call across parts fails the check
+  until the map declares it: fix the map files in the same change, and tell
+  the reviewer what you added. In a review session the hub also applies the
+  map to the base and marks what the change added, removed and touched.
+- To change the map, edit the files and check again. Do not copy the joined
+  model into a model file.
+
+When the repository has no map and the user wants one kept, write the model
+as in the steps above, then split it: the top level into `component-map.json`,
+the parts of each top-level component into a file in that component's
+directory, with the paths made relative and the id prefixes removed. Check the
+files with `srev map check --session <id>` before you hand them over. Map one
+service at a time; services you have not mapped stay out of the root file or
+appear in it as external systems.
+
+## Mapping a design
+
+A component can be mapped before it is built: from its OpenSpec proposal and
+design (`openspec/changes/<change>/proposal.md`, `design.md`, the spec deltas),
+an architecture document or an ADR. Planned parts are drawn in their own
+colour with a dashed outline. The hub cannot compare them with code, so the
+design is the only source and the user's review is the only check. Say so
+when you hand over the link.
+
+- **Planned components.** Set `"planned": true` on a component the code does
+  not hold. Its parts are planned with it and need no flag. `paths` are
+  optional; give them when the design says where the code will live.
+- **Planned interfaces.** Set `"planned": true` on an interface the code does
+  not hold. It has no `bind` and no `evidence`; a cross-process one keeps its
+  `kind`. Every interface a planned component provides is planned. An
+  implemented component can provide a planned interface.
+- **Declare the delegation.** The hub derives delegation from code, and a
+  design has none. On a planned interface, `handledBy` lists the parts inside
+  the provider that will handle it and `usedBy` the parts inside its requirers
+  that will use it. Without them, opening a component shows its parts with no
+  connection to its outer interfaces.
+- **A planned component that uses existing code.** Add it to `requirers` of
+  the existing interface. The interface stays implemented and checked; the
+  planned requirer needs no call sites, and `usedBy` names its parts that will
+  make the calls.
+- **Beside existing code.** Model the existing code as in the steps above, and
+  add the planned parts where the design puts them. The check covers
+  everything that is not planned.
+- **A repository with no code yet.** Create the session the same way
+  (`srev session create --branch HEAD --base empty`; the repository needs one
+  commit). Skip `srev map evidence`: it has nothing to show. Write the model
+  from the design, then check and submit.
+- **Apply the same design rules.** [Logical structure](#logical-structure) and
+  [Reviewing the abstraction](#reviewing-the-abstraction) hold for a design as
+  for code; a design map is where they are cheapest to apply.
+
+```json
+{ "id": "billing", "name": "Billing", "parent": "orchestrator", "planned": true,
+  "paths": ["src/billing/"], "meaning": "Invoices customers for finished jobs" },
+{ "id": "invoicing", "name": "Invoicing", "parent": "billing",
+  "meaning": "Builds an invoice from a customer's finished jobs" }
+```
+
+```json
+{ "id": "invoices", "name": "Invoices", "provider": "billing", "requirers": ["reporting"],
+  "planned": true, "meaning": "A customer's invoices and their state",
+  "handledBy": ["invoicing"] },
+{ "id": "job-status", "name": "Job status", "provider": "jobs",
+  "requirers": ["reporting", "billing"], "usedBy": ["invoicing"],
+  "meaning": "Paged and point reads of jobs", "bind": ["getJob", "listJobsPage"] }
+```
+
+The check report counts the planned components and interfaces. In the summary
+for the user, list them and name the design documents they come from.
+
+When the code arrives, remove `planned` and add `bind` or `evidence`: the same
+model then checks the implementation against the design. The check refuses a
+planned component that owns indexed files, so a map cannot keep calling built
+code planned.
+
+Limit: a new use of an existing interface by an existing component cannot be
+drawn as planned. Mention such uses in the summary.
 
 ## Logical structure
 
@@ -169,20 +296,21 @@ responsibilities down, and use the code to place and verify them.
 - **Siblings that require each other need a decision.** When two siblings
   each use an interface the other provides, find out which of three cases
   applies and resolve it:
-  - *One responsibility cut in two*: the calls in both directions serve the
+  - _One responsibility cut in two_: the calls in both directions serve the
     same purpose. Merge the siblings at this level and show the split one
     level down.
-  - *The edge falls in the wrong place*: one sibling holds a piece the other
+  - _The edge falls in the wrong place_: one sibling holds a piece the other
     needs (a guard, a lookup, a shared rule). Move that piece to the sibling
     that owns its rules, or give it a sibling of its own, so the dependency
     runs one way.
-  - *An architecture fault*: the design allows only one direction and the
+  - _An architecture fault_: the design allows only one direction and the
     code calls the other way. Keep both siblings and record the wrong
     direction as an undeclared use, citing the design.
 
   Report which case you chose for each pair and why. Leave a cycle in the
   model only when the design explicitly allows both directions, and say so in
   the summary.
+
 - **About five to nine parts per level.** Fewer suggests the level adds
   nothing; more suggests a missing grouping. Above about 15 visible parts
   (external systems do not count), nest.
@@ -282,38 +410,83 @@ and show it as an undeclared use where it is a call the design does not allow.
 {
   "title": "Job orchestrator",
   "components": [
-    { "id": "orchestrator", "name": "Job orchestrator", "parent": null, "paths": [""],
-      "meaning": "Runs jobs for new feed items and reports their results" },
-    { "id": "feeds", "name": "Feed service", "parent": null, "external": true,
-      "meaning": "Upstream service that publishes new items" },
-    { "id": "intake", "name": "Item intake", "parent": "orchestrator",
+    {
+      "id": "orchestrator",
+      "name": "Job orchestrator",
+      "parent": null,
+      "paths": [""],
+      "meaning": "Runs jobs for new feed items and reports their results"
+    },
+    {
+      "id": "feeds",
+      "name": "Feed service",
+      "parent": null,
+      "external": true,
+      "meaning": "Upstream service that publishes new items"
+    },
+    {
+      "id": "intake",
+      "name": "Item intake",
+      "parent": "orchestrator",
       "paths": ["src/intake/", "src/api/hooks.ts"],
-      "meaning": "Accepts new items from the feed service and requests a job for each" },
-    { "id": "jobs", "name": "Job lifecycle", "parent": "orchestrator",
+      "meaning": "Accepts new items from the feed service and requests a job for each"
+    },
+    {
+      "id": "jobs",
+      "name": "Job lifecycle",
+      "parent": "orchestrator",
       "paths": ["src/core/", "src/store/jobs.ts"],
-      "meaning": "Owns job state and its transitions; keeps that state in its own tables" },
-    { "id": "reporting", "name": "Result reporting", "parent": "orchestrator",
+      "meaning": "Owns job state and its transitions; keeps that state in its own tables"
+    },
+    {
+      "id": "reporting",
+      "name": "Result reporting",
+      "parent": "orchestrator",
       "paths": ["src/api/", "src/store/results.ts"],
-      "meaning": "Answers operators' questions about jobs and their results" },
-    { "id": "infra", "name": "Infrastructure", "parent": "orchestrator",
-      "paths": ["src/lib/", "src/config.ts"], "utility": true,
-      "meaning": "Configuration, helpers and shared types" }
+      "meaning": "Answers operators' questions about jobs and their results"
+    },
+    {
+      "id": "infra",
+      "name": "Infrastructure",
+      "parent": "orchestrator",
+      "paths": ["src/lib/", "src/config.ts"],
+      "utility": true,
+      "meaning": "Configuration, helpers and shared types"
+    }
   ],
   "interfaces": [
-    { "id": "job-requests", "name": "Job requests", "provider": "jobs",
-      "requirers": ["intake"], "meaning": "Ask for a job, retry or cancel one",
-      "bind": ["requestJob", "retryJob", "cancelJob"] },
-    { "id": "job-status", "name": "Job status", "provider": "jobs",
-      "requirers": ["reporting"], "meaning": "Paged and point reads of jobs",
-      "bind": ["getJob", "listJobsPage"] },
-    { "id": "new-items", "name": "New items", "provider": "orchestrator",
-      "requirers": ["feeds"], "kind": "webhook",
+    {
+      "id": "job-requests",
+      "name": "Job requests",
+      "provider": "jobs",
+      "requirers": ["intake"],
+      "meaning": "Ask for a job, retry or cancel one",
+      "bind": ["requestJob", "retryJob", "cancelJob"]
+    },
+    {
+      "id": "job-status",
+      "name": "Job status",
+      "provider": "jobs",
+      "requirers": ["reporting"],
+      "meaning": "Paged and point reads of jobs",
+      "bind": ["getJob", "listJobsPage"]
+    },
+    {
+      "id": "new-items",
+      "name": "New items",
+      "provider": "orchestrator",
+      "requirers": ["feeds"],
+      "kind": "webhook",
       "meaning": "The feed service posts each new item to POST /hooks/feed",
-      "evidence": ["src/api/hooks.ts"] }
+      "evidence": ["src/api/hooks.ts"]
+    }
   ],
   "undeclared": [
-    { "interface": "job-requests", "requirer": "reporting",
-      "reason": "src/core/index.ts says operators only read jobs; the results page cancels jobs directly" }
+    {
+      "interface": "job-requests",
+      "requirer": "reporting",
+      "reason": "src/core/index.ts says operators only read jobs; the results page cancels jobs directly"
+    }
   ]
 }
 ```
@@ -358,6 +531,9 @@ Before you submit, go through every level of the model:
   files outside the components it connects.
 - `[utility]`: a utility calling a visible component. Make it a visible
   component or move the code.
+- `[planned]`: a planned component that owns indexed files. Its code exists:
+  remove `planned` and model it against the code. Its interfaces may stay
+  planned until they are built.
 
 Coverage counts call sites (references), so one undeclared entry can stand
 for several undeclared call sites.

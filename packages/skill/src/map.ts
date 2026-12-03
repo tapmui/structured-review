@@ -18,6 +18,8 @@ export interface MapCheckReport {
   utilities: { id: string; references: number }[];
   typeDependencies: { from: string; to: string; count: number; symbols: string[] }[];
   gaps: string[];
+  /** Planned components and interfaces; absent on maps stored before planned elements. */
+  planned?: { components: number; interfaces: number };
 }
 /** The parts of a review map's change the CLI prints (see the hub's map/change.ts). */
 export interface MapChangeSummary {
@@ -88,19 +90,34 @@ async function getMapEvidence(
   return (await request(`${mapPath(base, sessionId)}/evidence${qs}`)).body as MapEvidence;
 }
 
-async function checkMap(base: string, sessionId: string, model: unknown): Promise<MapCheckReport> {
-  const { body } = await request(`${mapPath(base, sessionId)}/check`, { method: "POST", body: JSON.stringify(model) });
-  return (body as { report: MapCheckReport }).report;
+/** A model file to send, or the map the repository commits when there is none. */
+type ModelSource = { model: unknown } | "repository";
+
+interface CheckResult {
+  report: MapCheckReport;
+  /** The map files the hub joined; set for the repository's map. */
+  files?: string[];
+}
+
+const target = (source: ModelSource, path: string, repositoryPath: string) =>
+  source === "repository" ? { url: repositoryPath } : { url: path, body: JSON.stringify(source.model) };
+
+async function checkMap(base: string, sessionId: string, source: ModelSource): Promise<CheckResult> {
+  const root = mapPath(base, sessionId);
+  const { url, body } = target(source, `${root}/check`, `${root}/repository/check`);
+  return (await request(url, { method: "POST", ...(body ? { body } : {}) })).body as CheckResult;
 }
 
 export async function submitMap(
   base: string,
   sessionId: string,
-  model: unknown,
-): Promise<{ ok: boolean; report: MapCheckReport; change?: MapChangeSummary }> {
-  const { status, body } = await request(mapPath(base, sessionId), { method: "PUT", body: JSON.stringify(model) });
-  const { report, change } = body as { report: MapCheckReport; change?: MapChangeSummary };
-  return { ok: status === 200, report, ...(change ? { change } : {}) };
+  source: ModelSource,
+): Promise<CheckResult & { ok: boolean; change?: MapChangeSummary }> {
+  const root = mapPath(base, sessionId);
+  const { url, body } = target(source, root, `${root}/repository`);
+  const res = await request(url, { method: "PUT", ...(body ? { body } : {}) });
+  const { report, files, change } = res.body as CheckResult & { change?: MapChangeSummary };
+  return { ok: res.status === 200, report, ...(files ? { files } : {}), ...(change ? { change } : {}) };
 }
 
 async function getMap(base: string, sessionId: string): Promise<StoredMap> {
@@ -124,10 +141,19 @@ export function prettyReport(report: MapCheckReport): string {
       (u) => `unclaimed files ${u.component ? `under ${u.component}` : "in no component"}: ${u.files.join(", ")}`,
     ),
     `unattributed references: ${report.unattributedReferences}`,
+    ...plannedLine(report.planned),
     ...report.utilities.map((u) => `utility ${u.id} hides ${plural(u.references, "reference")}`),
     ...report.typeDependencies.map((t) => `type-only: ${t.from} -> ${t.to} (${t.count}: ${t.symbols.join(", ")})`),
     ...(report.gaps.length ? report.gaps.map((g) => `! ${g}`) : ["gaps: none"]),
   ].join("\n");
+}
+
+/** Planned elements are drawn from the design, so the report says how many the check could not compare. */
+function plannedLine(planned: MapCheckReport["planned"]): string[] {
+  if (!planned || planned.components + planned.interfaces === 0) return [];
+  return [
+    `planned (from the design, not checked against code): ${plural(planned.components, "component")}, ${plural(planned.interfaces, "interface")}`,
+  ];
 }
 
 const short = (sha: string) => sha.slice(0, 7);
@@ -221,25 +247,40 @@ async function evidenceCommand(base: string, flags: Flags): Promise<MapCommandRe
   return { json: evidence, pretty: prettyEvidence(evidence) };
 }
 
+/** `--model <file>` names a model file; without it the commands use the map the repository commits. */
+function modelSource(flags: Flags): ModelSource {
+  return typeof flags.model === "string" && flags.model !== "" ? { model: readModel(flags.model) } : "repository";
+}
+
+const filesLine = (files: string[] | undefined) => (files ? [`map files: ${files.join(", ")}`] : []);
+
 async function checkCommand(base: string, flags: Flags): Promise<MapCommandResult> {
   const sessionId = flag(flags, "session");
-  const report = await checkMap(base, sessionId, readModel(flag(flags, "model")));
+  const { report, files } = await checkMap(base, sessionId, modelSource(flags));
   if (!report.ok) process.exitCode = 1;
-  return { json: { report }, pretty: prettyReport(report) };
+  return {
+    json: { report, ...(files ? { files } : {}) },
+    pretty: [...filesLine(files), prettyReport(report)].join("\n"),
+  };
 }
 
 async function submitCommand(base: string, flags: Flags): Promise<MapCommandResult> {
   const sessionId = flag(flags, "session");
-  const { ok, report, change } = await submitMap(base, sessionId, readModel(flag(flags, "model")));
+  const { ok, report, files, change } = await submitMap(base, sessionId, modelSource(flags));
   const url = mapUrl(base, sessionId);
   if (!ok) {
     process.exitCode = 1;
-    return { json: { ok, report }, pretty: `map not stored\n${prettyReport(report)}` };
+    return { json: { ok, report }, pretty: ["map not stored", ...filesLine(files), prettyReport(report)].join("\n") };
   }
   if (flags.open) openInBrowser(url);
   return {
-    json: { ok, url, report, ...(change ? { change } : {}) },
-    pretty: [`map stored: ${url}`, prettyReport(report), ...(change ? [prettyChange(change)] : [])].join("\n"),
+    json: { ok, url, report, ...(files ? { files } : {}), ...(change ? { change } : {}) },
+    pretty: [
+      `map stored: ${url}`,
+      ...filesLine(files),
+      prettyReport(report),
+      ...(change ? [prettyChange(change)] : []),
+    ].join("\n"),
   };
 }
 
