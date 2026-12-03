@@ -23,7 +23,9 @@ readonly SEMGREP="$SEMGREP_VENV/$VENV_BIN/semgrep$TOOL_EXE"
 # through it, with --legacy keeping the Python CLI in-process.
 run_semgrep() {
   if [[ "$SECURITY_PLATFORM" == "windows" ]]; then
-    "$SEMGREP_VENV/Scripts/python.exe" -c \
+    # Redirected stdout defaults to cp1252 on Windows, and Semgrep's box-drawing
+    # report then crashes with exit 2 as soon as there is a finding to print.
+    PYTHONIOENCODING=utf-8 PYTHONUTF8=1 "$SEMGREP_VENV/Scripts/python.exe" -c \
       'import sys; from semgrep.console_scripts.entrypoint import main; sys.argv[0] = "semgrep"; sys.exit(main())' \
       --legacy "$@"
   else
