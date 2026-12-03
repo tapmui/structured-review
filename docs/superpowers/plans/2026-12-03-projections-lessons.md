@@ -32,9 +32,11 @@ run in parallel worktrees. Order inside a track is fixed.
 ## Decisions
 
 1. **Signatures come from the index, not from a parser of ours.** Verified on
-   scip-typescript 2026-12-03: `documentation[0]` is a fenced block such as
-   `` ```ts\nfunction getJob(id: number, opts?: { deep?: boolean | undefined; }): Job\n``` ``;
-   inferred return types are included. scip-python stores `` ```python\ndef f(a: int) -> str:\n``` ``.
+   scip-typescript 2026-12-03: `documentation[0]` is a fenced code block (three backticks
+   and `ts`, the declaration, three backticks) holding for example
+   `function getJob(id: number, opts?: { deep?: boolean | undefined; }): Job`; inferred
+   return types are included. scip-python stores `def f(a: int) -> str:` the same way
+   with the language `python`.
    `Index.toObject` already decodes the field; only our TypeScript types leave it out.
 2. **Impact is a claim about what we can see, not a proof.** A changed signature is
    reported as `signature` ("callers may break"), never as `breaking`: an added optional
@@ -112,6 +114,8 @@ to the existing import):
 
 ```ts
 describe("definition signatures", () => {
+  const FENCE = "`".repeat(3);
+  const fenced = (language: string, code: string) => [FENCE + language, code, FENCE].join("\n");
   const doc = (documentation?: string[]): IndexedDocument => ({
     file: "src/store/jobs.ts",
     occurrences: [{ symbol: GET_JOB, symbolRoles: 1, range: [0, 16, 22], enclosingRange: [0, 0, 2, 1] }],
@@ -121,14 +125,14 @@ describe("definition signatures", () => {
     buildReferenceIndex([d], () => undefined, []).definitions.get(GET_JOB)?.signature;
 
   it("takes the declaration from the indexer's first documentation block", () => {
-    const hover = "```ts\nfunction getJob(id: number,\n    opts?: { deep?: boolean | undefined; }): Job\n```";
+    const hover = fenced("ts", "function getJob(id: number,\n    opts?: { deep?: boolean | undefined; }): Job");
     expect(signature(doc([hover, "Reads a job."]))).toBe(
       "function getJob(id: number, opts?: { deep?: boolean | undefined; }): Job",
     );
   });
 
   it("reads a Python declaration the same way", () => {
-    expect(signatureOf(["```python\ndef greet(name: str) -> str:\n```"])).toBe("def greet(name: str) -> str:");
+    expect(signatureOf([fenced("python", "def greet(name: str) -> str:")])).toBe("def greet(name: str) -> str:");
   });
 
   it("records no signature when the first entry is prose or missing", () => {
