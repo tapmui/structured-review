@@ -74,27 +74,41 @@ function entryIssue(i: MapInterface, entry: BindEntry, matched: { def: SymbolDef
   return undefined;
 }
 
+function bindingOf(def: SymbolDef, component: string): Binding {
+  return {
+    symbol: def.symbol,
+    name: def.name,
+    file: def.file,
+    line: def.line,
+    component,
+    ...(def.signature ? { signature: def.signature } : {}),
+  };
+}
+
+function resolveInterface(
+  i: MapInterface,
+  candidates: { def: SymbolDef; component: string }[],
+  result: ResolvedBindings,
+): Binding[] {
+  const owned = result.bySymbol.get(i.provider) ?? new Map<string, string>();
+  result.bySymbol.set(i.provider, owned);
+  const bound = new Map<string, Binding>();
+  for (const entry of i.bind.map(parseEntry)) {
+    const matched = candidates.filter((c) => entryMatches(entry, c.def));
+    const issue = entryIssue(i, entry, matched);
+    if (issue) result.issues.push(issue);
+    for (const { def, component } of matched) bound.set(def.symbol, bindingOf(def, component));
+  }
+  for (const symbol of bound.keys()) claim(result, owned, i, symbol, bound.get(symbol)!.name);
+  return [...bound.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+}
+
 export function resolveBindings(model: MapModel, tree: ComponentTree, index: ReferenceIndex): ResolvedBindings {
   const candidates = candidatesByProvider(model, tree, index);
   const result: ResolvedBindings = { bindings: new Map(), bySymbol: new Map(), issues: [] };
   for (const i of model.interfaces) {
     if (i.kind !== undefined) continue;
-    const owned = result.bySymbol.get(i.provider) ?? new Map<string, string>();
-    result.bySymbol.set(i.provider, owned);
-    const bound = new Map<string, Binding>();
-    for (const entry of i.bind.map(parseEntry)) {
-      const matched = candidates.get(i.provider)!.filter((c) => entryMatches(entry, c.def));
-      const issue = entryIssue(i, entry, matched);
-      if (issue) result.issues.push(issue);
-      for (const { def, component } of matched) {
-        bound.set(def.symbol, { symbol: def.symbol, name: def.name, file: def.file, line: def.line, component });
-      }
-    }
-    for (const symbol of bound.keys()) claim(result, owned, i, symbol, bound.get(symbol)!.name);
-    result.bindings.set(
-      i.id,
-      [...bound.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
-    );
+    result.bindings.set(i.id, resolveInterface(i, candidates.get(i.provider)!, result));
   }
   return result;
 }

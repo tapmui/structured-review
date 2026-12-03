@@ -647,6 +647,7 @@ interface ScipRelationship {
 }
 interface ScipSymbolInformation {
   symbol?: string;
+  documentation?: string[];
   relationships?: ScipRelationship[];
 }
 export interface ScipDocument {

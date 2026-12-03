@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest";
 import {
   buildReferenceIndex,
   importLines,
+  signatureOf,
   unindexedGaps,
   symbolKind,
   symbolName,
@@ -287,5 +288,35 @@ describe("unindexedGaps", () => {
       "2 TypeScript/JavaScript files in scripts/ are not in the index (outside every indexed project); the map does not cover them",
       "1 Python file in tools/ is not in the index (outside every indexed project); the map does not cover it",
     ]);
+  });
+});
+
+describe("definition signatures", () => {
+  const FENCE = "`".repeat(3);
+  const fenced = (language: string, code: string) => [FENCE + language, code, FENCE].join("\n");
+  const doc = (documentation?: string[]): IndexedDocument => ({
+    file: "src/store/jobs.ts",
+    occurrences: [{ symbol: GET_JOB, symbolRoles: 1, range: [0, 16, 22], enclosingRange: [0, 0, 2, 1] }],
+    symbols: [{ symbol: GET_JOB, ...(documentation ? { documentation } : {}) }],
+  });
+  const signature = (d: IndexedDocument) =>
+    buildReferenceIndex([d], () => undefined, []).definitions.get(GET_JOB)?.signature;
+
+  it("takes the declaration from the indexer's first documentation block", () => {
+    const hover = fenced("ts", "function getJob(id: number,\n    opts?: { deep?: boolean | undefined; }): Job");
+    expect(signature(doc([hover, "Reads a job."]))).toBe(
+      "function getJob(id: number, opts?: { deep?: boolean | undefined; }): Job",
+    );
+  });
+
+  it("reads a Python declaration the same way", () => {
+    expect(signatureOf([fenced("python", "def greet(name: str) -> str:")])).toBe("def greet(name: str) -> str:");
+  });
+
+  it("records no signature when the first entry is prose or missing", () => {
+    expect(signature(doc(["Reads a job."]))).toBeUndefined();
+    expect(signature(doc())).toBeUndefined();
+    expect(signatureOf([])).toBeUndefined();
+    expect("signature" in buildReferenceIndex([doc()], () => undefined, []).definitions.get(GET_JOB)!).toBe(false);
   });
 });

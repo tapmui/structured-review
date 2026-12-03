@@ -8,7 +8,7 @@ import type { ReferenceIndex, SymbolDef } from "../src/graph/references.js";
 
 const S = (file: string, name: string) => `scip-typescript npm fx 1.0 ${file.replace(/([^/]+)$/, "`$1`")}/${name}().`;
 
-type Def = [file: string, name: string, line: number];
+type Def = [file: string, name: string, line: number, signature?: string];
 type Ref = [file: string, target: string, caller: string, line: number];
 const DEFS: Def[] = [
   ["src/store/jobs.ts", "getJob", 1],
@@ -26,8 +26,15 @@ const BASE_REFS: Ref[] = [
 
 function index(refs: Ref[], defs: Def[] = DEFS): ReferenceIndex {
   const definitions = new Map<string, SymbolDef>();
-  for (const [file, name, line] of defs)
-    definitions.set(S(file, name), { symbol: S(file, name), file, line, name, kind: "function" });
+  for (const [file, name, line, signature] of defs)
+    definitions.set(S(file, name), {
+      symbol: S(file, name),
+      file,
+      line,
+      name,
+      kind: "function",
+      ...(signature ? { signature } : {}),
+    });
   const symbolOf = (target: string) => {
     const [file, name] = target.split(":");
     return S(file!, name!);
@@ -459,5 +466,22 @@ describe("compareVersions evidence the change adds", () => {
 
   it("adds no delegation for evidence the head lacks too", () => {
     expect(compareWith(atBase).delegations).toEqual([]);
+  });
+});
+
+const BEFORE = "function getJob(id: number): Job";
+/** DEFS with a signature on getJob, plus extra definitions. */
+const signed = (getJob: string, extra: Def[] = []): Def[] => [
+  ["src/store/jobs.ts", "getJob", 1, getJob],
+  ...DEFS.filter((d) => d[1] !== "getJob"),
+  ...extra,
+];
+
+describe("bindings carry signatures", () => {
+  it("stores the bound definition's signature on the binding, and none when the index has none", () => {
+    const { map } = checkMap(MODEL, index(BASE_REFS, signed(BEFORE)), () => true);
+    const binding = (id: string) => map.interfaces.find((i) => i.id === id)!.bindings[0]!;
+    expect(binding("reads").signature).toBe(BEFORE);
+    expect("signature" in binding("writes")).toBe(false);
   });
 });

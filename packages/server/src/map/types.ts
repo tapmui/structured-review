@@ -71,6 +71,8 @@ export interface Binding {
   file: string;
   line: number;
   component: string;
+  /** The bound definition's signature, when the indexer records one. */
+  signature?: string;
 }
 
 export interface CallSite {

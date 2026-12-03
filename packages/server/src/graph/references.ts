@@ -15,6 +15,8 @@ export interface SymbolDef {
   endLine?: number;
   name: string;
   kind: SymbolKind;
+  /** The indexer's printed declaration (type-checker signature), whitespace collapsed. */
+  signature?: string;
 }
 export interface SymbolRef {
   symbol: string;
@@ -39,7 +41,11 @@ export interface ReferenceIndex {
 export interface IndexedDocument {
   file: string;
   occurrences: { range?: number[]; enclosingRange?: number[]; symbol?: string; symbolRoles?: number }[];
-  symbols: { symbol?: string; relationships?: { symbol?: string; isImplementation?: boolean }[] }[];
+  symbols: {
+    symbol?: string;
+    documentation?: string[];
+    relationships?: { symbol?: string; isImplementation?: boolean }[];
+  }[];
 }
 type ReadSource = (file: string) => string | undefined;
 type Occurrence = IndexedDocument["occurrences"][number];
@@ -100,22 +106,50 @@ export function symbolKind(symbol: string): SymbolKind {
 const line1 = (o: Occurrence) => (o.range?.[0] ?? 0) + 1;
 const hasRole = (o: Occurrence, role: number) => ((o.symbolRoles ?? 0) & role) !== 0;
 
-function collectDefinitions(documents: IndexedDocument[]): Map<string, SymbolDef> {
+/** The declaration inside the first documentation entry when that entry is a fenced
+ *  code block; runs of whitespace become one space. Undefined otherwise. */
+export function signatureOf(documentation: string[] | undefined): string | undefined {
+  const first = documentation?.[0];
+  if (!first) return undefined;
+  const match = /^```[^\n]*\n([\s\S]*)\n```$/.exec(first.trim());
+  return match ? match[1]!.replace(/\s+/g, " ").trim() : undefined;
+}
+
+/** The indexer's signature per symbol, from the document that defines it. */
+function collectSignatures(documents: IndexedDocument[]): Map<string, string> {
+  const signatures = new Map<string, string>();
+  for (const doc of documents) {
+    for (const info of doc.symbols) {
+      if (!info.symbol || signatures.has(info.symbol)) continue;
+      const signature = signatureOf(info.documentation);
+      if (signature) signatures.set(info.symbol, signature);
+    }
+  }
+  return signatures;
+}
+
+function definitionOf(doc: IndexedDocument, o: Occurrence, signatures: Map<string, string>): SymbolDef {
+  const end = o.enclosingRange && o.enclosingRange.length === 4 ? o.enclosingRange[2]! + 1 : undefined;
+  const signature = signatures.get(o.symbol!);
+  return {
+    symbol: o.symbol!,
+    file: doc.file,
+    line: line1(o),
+    name: symbolName(o.symbol!),
+    kind: symbolKind(o.symbol!),
+    ...(end ? { endLine: end } : {}),
+    ...(signature ? { signature } : {}),
+  };
+}
+
+function collectDefinitions(documents: IndexedDocument[], signatures: Map<string, string>): Map<string, SymbolDef> {
   const definitions = new Map<string, SymbolDef>();
   for (const doc of documents) {
     for (const o of doc.occurrences) {
       if (!o.symbol || !hasRole(o, ROLE_DEFINITION) || o.symbol.startsWith("local ") || definitions.has(o.symbol)) {
         continue;
       }
-      const end = o.enclosingRange && o.enclosingRange.length === 4 ? o.enclosingRange[2]! + 1 : undefined;
-      definitions.set(o.symbol, {
-        symbol: o.symbol,
-        file: doc.file,
-        line: line1(o),
-        name: symbolName(o.symbol),
-        kind: symbolKind(o.symbol),
-        ...(end ? { endLine: end } : {}),
-      });
+      definitions.set(o.symbol, definitionOf(doc, o, signatures));
     }
   }
   return definitions;
@@ -302,7 +336,7 @@ export function buildReferenceIndex(
   gaps: string[],
 ): ReferenceIndex {
   const mapped = documents.filter((d) => isMappedFile(d.file));
-  const definitions = collectDefinitions(mapped);
+  const definitions = collectDefinitions(mapped, collectSignatures(mapped));
   return {
     files: mapped.map((d) => d.file).sort(),
     definitions,
