@@ -33,17 +33,18 @@ Generated evidence is in `reports/verify-full.json`, `reports/verify-strict.json
 
 ## Commands and policies
 
-| Command                | Purpose                                                                                                                                                                     |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm verify`          | Transitional local gate: types, format, static/structure checks, V8 coverage and changed lines, build, plugin freshness, browser journey, security scan, and scanner probes |
-| `pnpm verify:strict`   | The same gate with strict static and strict coverage thresholds; expected to fail while recorded legacy debt remains                                                        |
-| `pnpm verify:full`     | Transitional gate plus selected-scope mutation testing                                                                                                                      |
-| `pnpm test:harness`    | Harness contract and negative-gate tests                                                                                                                                    |
-| `pnpm test:e2e`        | Chromium shipped-plugin, persistence, keyboard, and axe journey                                                                                                             |
-| `pnpm security:setup`  | Download and checksum-verify pinned local security tools under ignored `.tools/security`                                                                                    |
-| `pnpm security:update` | Refresh the local OSV advisory database; network access is limited to this explicit update step                                                                             |
-| `pnpm security:check`  | Run secrets, source, and dependency checks without uploading source or dependency metadata                                                                                  |
-| `pnpm security:probe`  | Prove secret and dangerous-code fixtures fail without printing fixture secret values                                                                                        |
+| Command                | Purpose                                                                                                                                                                                        |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm verify`          | Transitional local gate: types, format, static/structure checks, V8 coverage and changed lines, build, plugin freshness, the component map, browser journey, security scan, and scanner probes |
+| `pnpm verify:strict`   | The same gate with strict static and strict coverage thresholds; expected to fail while recorded legacy debt remains                                                                           |
+| `pnpm verify:full`     | Transitional gate plus selected-scope mutation testing                                                                                                                                         |
+| `pnpm test:harness`    | Harness contract and negative-gate tests                                                                                                                                                       |
+| `pnpm test:e2e`        | Chromium shipped-plugin, persistence, keyboard, and axe journey                                                                                                                                |
+| `pnpm map:check`       | Check the committed `component-map.json` against the working tree's reference index                                                                                                            |
+| `pnpm security:setup`  | Download and checksum-verify pinned local security tools under ignored `.tools/security`                                                                                                       |
+| `pnpm security:update` | Refresh the local OSV advisory database; network access is limited to this explicit update step                                                                                                |
+| `pnpm security:check`  | Run secrets, source, and dependency checks without uploading source or dependency metadata                                                                                                     |
+| `pnpm security:probe`  | Prove secret and dangerous-code fixtures fail without printing fixture secret values                                                                                                           |
 
 The strict policy is 95% statements, lines, and functions; 90% branches; and 95% changed executable lines against an explicit merge base. A missing base or report fails. Complexity and cognitive complexity are limited to 15 per function, nesting to four, parameters to five, and functions and test helpers to 80 nonblank, noncomment lines. Mutation testing has an 80% break threshold in its selected scope.
 
@@ -60,13 +61,53 @@ The static abstraction rule is Q-ABSTRACTION: coordinating functions should read
 | A. Verification and trust                   | Aggregate transitional, strict, and full entry points; failure-propagation tests; full-history checkout, frozen pnpm install, SHA-pinned Actions, read-only contents permission, real indexer preflights, explicit merge-base selection, and retained failure reports. The local workflow definition is repository evidence only: remote runs, required checks, bypass rights, and branch/ruleset protection have not been verified or changed. |
 | B. Critical behavior                        | Real temporary Git repository and file-backed SQLite journey through shipped artifacts: create/context/plan, all changed work accounted for, review/comment/edit/delete/export, anchors and last-comment status, reload/restart, wrong repository and invalid base refusal, traversal/symlink/argument fixtures, and populated migration/rollback checks.                                                                                       |
 | C. Coverage, mutations, and generated cases | V8 all-source and changed-line gates; per-file debt tracking; fast-check invariants; Stryker on `packages/server/src/coverage.ts`, `globs.ts` and `plan-membership.ts`. Mutation results do not establish correctness outside that scope or outside declared input contracts; survivor rationale is in `docs/harness-mutation.md`.                                                                                                              |
-| D. Static and structural controls           | Stronger TypeScript options, typed lint, formatting, complexity budgets, package boundaries, cycles/unresolved imports, unused code, and Q-ABSTRACTION semantic review.                                                                                                                                                                                                                                                                         |
+| D. Static and structural controls           | Stronger TypeScript options, typed lint, formatting, complexity budgets, package boundaries, cycles/unresolved imports, unused code, the committed component map (`pnpm map:check`), and Q-ABSTRACTION semantic review.                                                                                                                                                                                                                         |
 | E. Security                                 | Pinned local secret/SAST/dependency tools, explicit local Semgrep rules with metrics disabled, offline advisory matching for production and development pnpm dependencies, fail-closed tool/data/report handling, and weekly Dependabot configuration for npm and Actions. Dependabot has not been activated or observed remotely.                                                                                                              |
 | F. Shipped artifact and recovery            | Both committed plugin packages are rebuilt into a disposable location and compared; the packaged CLI/server/web journey verifies state outside the reviewed repository, shutdown/restart, persisted comments, and recovery boundaries. Linux is the configured local/CI target; prior macOS evidence is historical and current remote platform execution remains unverified.                                                                    |
 
 The three property tests run 250 generated cases each with seeds `2026091201`, `2026091202`, and `2026091203`. A reported minimized path can be replayed through `SREV_FC_COVERAGE_PATH`, `SREV_FC_RANGES_PATH`, or `SREV_FC_GLOBS_PATH` with `pnpm exec vitest run packages/server/test/properties.test.ts`. The oracles express set membership, expanded integer ranges, and first-unit ownership independently of the implementation.
 
 The browser journey uses one Chromium worker and keeps traces, screenshots, and video on failure. It asserts keyboard help/navigation, a focused comment flow, axe results, anchored-comment rendering, persisted state, exact comment export, edit/delete behavior, invalid-base refusal, and refusal to reuse a hub serving another repository. Tests use synthetic repositories and disposable databases rather than user state.
+
+## Component map gate
+
+`component-map.json` at the repository root is this repository's own
+[component map](component-map.md): the parts of each package, the interfaces
+between them and the exported symbols each interface binds. `pnpm map:check`
+starts a hub from the built CLI on a free port with a temporary data
+directory, indexes the working tree, runs `srev map check` on the committed
+map, and stops the hub. It exits 0 when the map passes, 1 with the check's
+report when it does not, and 2 when it cannot run.
+
+The gate fails when code calls across two parts through a symbol no interface
+binds, or from a part the interface does not name as a requirer. A change that
+adds such a call updates the map in the same change:
+
+- a new exported function, called from another part: add its name to the
+  `bind` list of the interface it belongs to (functions are bound by name;
+  only type members take `Type#*`);
+- a new caller of an existing interface: add the part to `requirers`;
+- a new part or interface: add it with its meaning.
+
+An entry under `undeclared` records a use the map's authors consider a fault.
+It passes the gate and the page draws it in red. One is recorded:
+`routes/nodes.ts` reads the edges table with its own SQL, while every other
+query is in `repo/`. Remove the entry when the query moves to `repo/edges.ts`.
+Do not add an `undeclared` entry to make a change pass; that is a review
+decision.
+
+Limits:
+
+- The check covers what the SCIP indexers see: the TypeScript of
+  `packages/server`, `packages/skill` and `packages/web`. The map claims
+  `scripts/` and `tests/` under `tooling` for completeness, but plain `.mjs`
+  files are not indexed, so calls among them are not checked. The generated
+  plugin packages are outside the map; `pnpm plugin:check` covers them.
+- References into a part marked `utility` (`server.shared`: domain types, ids
+  and glob matching) are not checked. A utility must stay free of domain logic
+  for that to be safe.
+- Indexing takes most of the gate's time, about half a minute on this
+  repository.
 
 ## Security evidence and limits
 

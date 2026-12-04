@@ -116,6 +116,13 @@ entrypoint; `pnpm verify:strict` reports full strict debt, and `pnpm verify:full
 also runs selected mutation tests. Keep both plugin packages fresh with
 `pnpm build && pnpm build:plugin` after runtime changes.
 
+`component-map.json` is this repository's own component map, and
+`pnpm map:check` (part of `pnpm verify`) checks it against the code. A change
+that adds a call across mapped parts updates the map in the same change:
+usually one name in an interface's `bind` list or one part in its `requirers`.
+See "Component map gate" in `docs/harness.md`. Do not add an `undeclared`
+entry to make a change pass.
+
 Use Semble for discovery, then read source and use exact references for impact.
 Read current repository design/configuration docs for product and GraphProvider
 contracts; designated QMD notes can provide context but may be historical.

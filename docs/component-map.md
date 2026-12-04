@@ -224,6 +224,9 @@ a part whose files the base lacks is added, a call the base lacks is a new
 dependency. A call across parts that the committed map does not declare fails
 the check, so the change has to update the map.
 
+This repository commits its own map and checks it in `pnpm verify`; see
+"Component map gate" in [harness.md](harness.md).
+
 Without a component manifest, the [shape of a change](component-manifest.md)
 takes its components from the committed map.
 
@@ -321,28 +324,28 @@ file, so the check accepts it, and it carries no interfaces.
 
 On submit the hub applies the model to the working tree and compares:
 
-| Mark               | Meaning                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Changed part       | The part owns changed review items or changed files; the box shows "N changed · M reviewed".                  |
-| Added part         | The part has files in the working tree and none at the base.                                                  |
-| Removed part       | The part has files at the base and none in the working tree.                                                  |
-| New dependency     | A requirer calls an interface it did not call at the base.                                                    |
-| Removed dependency | A requirer no longer calls an interface it called at the base.                                                |
-| Changed dependency | The calling functions differ between base and head.                                                           |
-| New surface        | A call across parts reaches a symbol no interface binds; drawn as an extra interface of the provider.         |
+| Mark               | Meaning                                                                                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Changed part       | The part owns changed review items or changed files; the box shows "N changed · M reviewed".                                                                    |
+| Added part         | The part has files in the working tree and none at the base.                                                                                                    |
+| Removed part       | The part has files at the base and none in the working tree.                                                                                                    |
+| New dependency     | A requirer calls an interface it did not call at the base.                                                                                                      |
+| Removed dependency | A requirer no longer calls an interface it called at the base.                                                                                                  |
+| Changed dependency | The calling functions differ between base and head.                                                                                                             |
+| New surface        | A call across parts reaches a symbol no interface binds; drawn as an extra interface of the provider.                                                           |
 | Contract touched   | A bound function changed, a binding no longer resolves, or a cross-process interface's evidence file changed; the line names the impact on callers (see below). |
-| Not placed         | A changed file no part claims; listed at the level it falls to.                                               |
+| Not placed         | A changed file no part claims; listed at the level it falls to.                                                                                                 |
 
 A touched contract carries the strongest effect on callers that the two
 indexes show:
 
-| Impact      | Meaning                                                                     |
-| ----------- | --------------------------------------------------------------------------- |
-| `breaking`  | A symbol bound at the base is no longer bound.                              |
-| `signature` | A bound symbol's signature differs; callers may break.                      |
-| `additive`  | Only new bound symbols.                                                     |
-| `internal`  | Only bodies changed; signatures are intact or not recorded.                 |
-| `unknown`   | Only a cross-process interface's evidence file changed.                     |
+| Impact      | Meaning                                                     |
+| ----------- | ----------------------------------------------------------- |
+| `breaking`  | A symbol bound at the base is no longer bound.              |
+| `signature` | A bound symbol's signature differs; callers may break.      |
+| `additive`  | Only new bound symbols.                                     |
+| `internal`  | Only bodies changed; signatures are intact or not recorded. |
+| `unknown`   | Only a cross-process interface's evidence file changed.     |
 
 A changed signature is reported as `signature changed` and not as breaking
 because the indexes cannot prove a caller breaks (an added optional parameter

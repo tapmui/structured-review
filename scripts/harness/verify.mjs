@@ -16,6 +16,7 @@ export function verificationNames({ strict, full }) {
     "test:coverage",
     strict ? "coverage:strict" : "coverage:check",
     "plugin:check",
+    "map:check",
     "test:e2e",
     "security:check",
     "security:probe",

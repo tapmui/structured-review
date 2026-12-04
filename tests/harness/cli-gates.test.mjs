@@ -169,6 +169,7 @@ describe("verify CLI gate", () => {
     "test:coverage",
     "coverage:check",
     "plugin:check",
+    "map:check",
     "test:e2e",
     "security:check",
     "security:probe",

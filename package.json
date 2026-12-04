@@ -26,6 +26,7 @@
     "test:mutation": "stryker run",
     "test:e2e": "playwright test",
     "plugin:check": "node scripts/harness/check-artifacts.mjs",
+    "map:check": "node scripts/harness/check-map.mjs",
     "security:setup": "node scripts/security/run.mjs setup-tools.sh",
     "security:update": "node scripts/security/run.mjs update-advisories.sh",
     "security:check": "node scripts/security/run.mjs check.sh",
