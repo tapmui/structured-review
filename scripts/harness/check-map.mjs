@@ -48,27 +48,37 @@ export async function removeWhenReleased(dir, { remove = rmSync, attempts = 50, 
   return false;
 }
 
-/** Default runner: node <root>/packages/skill/dist/cli.js with a temporary SREV_DATA_DIR. */
+/**
+ * Default runner: node <root>/packages/skill/dist/cli.js against a hub of its
+ * own. The hub's database, log and base checkouts live in one temporary
+ * directory, so it neither reads nor sweeps a developer's review state, and it
+ * always indexes with the default provider.
+ */
 export function builtCli(
   root,
   { spawn = spawnSync, env = process.env, freePort: pickPort = freePort, remove = rmSync } = {},
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), "srev-map-check-"));
   const cli = join(root, "packages", "skill", "dist", "cli.js");
+  const hubEnv = { ...env, SREV_DATA_DIR: dataDir, SREV_BASE_DIR: join(dataDir, "bases") };
+  for (const inherited of ["GRAPH_PROVIDER", "CRG_COMMAND", "SREV_SERVER_URL"]) delete hubEnv[inherited];
   let portPromise;
   const port = () => (portPromise ??= pickPort());
   const srev = async (args) => {
     const result = spawn(process.execPath, [cli, ...args, "--port", String(await port())], {
-      env: { ...env, SREV_DATA_DIR: dataDir },
+      env: hubEnv,
       encoding: "utf8",
       windowsHide: true,
       timeout: CLI_TIMEOUT_MS,
     });
-    return { status: result.error ? null : result.status, stdout: result.stdout ?? "" };
+    return { status: result.error ? null : result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
   };
   srev.cleanup = () => removeWhenReleased(dataDir, { remove });
   return srev;
 }
+
+/** What a command printed; the CLI reports its errors on stderr. */
+const outputOf = (result) => [result.stdout, result.stderr].filter(Boolean).join("\n");
 
 function sessionIdOf(stdout) {
   try {
@@ -97,37 +107,33 @@ export async function checkMapMain({
       error(`map:check: ${mapFile} is missing; commit the repository's component map`);
       return 2;
     }
-    const serve = await srev(["serve", "--repo", root]);
-    if (serve.status !== 0) {
-      error(`map:check: the hub did not start\n${serve.stdout}`);
+    const cannotRun = (what, result) => {
+      error(`map:check: ${what}\n${outputOf(result)}`);
       return 2;
-    }
+    };
+    const serve = await srev(["serve", "--repo", root]);
+    if (serve.status !== 0) return cannotRun("the hub did not start", serve);
     try {
       const session = await srev(["session", "create", "--branch", "HEAD", "--base", "empty"]);
-      if (session.status !== 0) {
-        error(`map:check: session create failed\n${session.stdout}`);
-        return 2;
-      }
+      if (session.status !== 0) return cannotRun("session create failed", session);
       const sessionId = sessionIdOf(session.stdout);
-      if (!sessionId) {
-        error(`map:check: session create did not name a session
-${session.stdout}`);
-        return 2;
-      }
+      if (!sessionId) return cannotRun("session create did not name a session", session);
       const check = await srev(["map", "check", "--session", sessionId, "--pretty"]);
       if (check.status === 0) {
         log("Component map: PASS");
         return 0;
       }
-      if (check.status === 1) {
-        error(check.stdout);
-        log("Component map: FAIL");
-        return 1;
+      // The CLI also exits 1 when the check could not be made (hub error,
+      // unreadable map); only a printed report is a verdict.
+      if (check.status !== 1 || !check.stdout.includes("fidelity check")) {
+        return cannotRun("the map check did not run", check);
       }
-      error(`map:check: the map check did not run\n${check.stdout}`);
-      return 2;
+      error(check.stdout);
+      log("Component map: FAIL");
+      return 1;
     } finally {
-      await srev(["shutdown"]);
+      const stop = await srev(["shutdown"]);
+      if (stop.status !== 0) cannotRun("the hub did not confirm shutdown", stop);
     }
   } finally {
     await srev.cleanup?.();

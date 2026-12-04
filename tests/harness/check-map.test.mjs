@@ -83,6 +83,23 @@ describe("checkMapMain", () => {
     expect(commands(srev).at(-1)).toBe("shutdown");
   });
 
+  it("cannot run, and says why, when the CLI exits 1 without a report", async () => {
+    const srev = cli({ map: { status: 1, stdout: "", stderr: '{"error":"hub answered 500"}' } });
+    const { code, log, error } = await run(srev);
+    expect(code).toBe(2);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("hub answered 500"));
+    expect(log).not.toHaveBeenCalledWith("Component map: FAIL");
+  });
+
+  it("prints the CLI's error when the hub does not start, and warns when it does not stop", async () => {
+    const down = cli({ serve: { status: 1, stdout: "", stderr: "server not built; run: pnpm build" } });
+    expect((await run(down)).error).toHaveBeenCalledWith(expect.stringContaining("run: pnpm build"));
+    const stuck = cli({ shutdown: { status: 1, stdout: "", stderr: "refused" } });
+    const { code, error } = await run(stuck);
+    expect(code).toBe(0);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("did not confirm shutdown"));
+  });
+
   it("cleans up the runner after the run", async () => {
     const srev = cli();
     srev.cleanup = vi.fn();
@@ -95,23 +112,37 @@ describe("builtCli", () => {
   it("runs the built CLI on one free port with a temporary data directory", async () => {
     const spawn = vi.fn(() => ({ status: 0, stdout: "ok" }));
     const srev = builtCli("/repo", { spawn, env: { FOO: "bar" }, freePort: async () => 4321 });
-    expect(await srev(["serve", "--repo", "/repo"])).toEqual({ status: 0, stdout: "ok" });
+    expect(await srev(["serve", "--repo", "/repo"])).toEqual({ status: 0, stdout: "ok", stderr: "" });
     const [file, args, options] = spawn.mock.calls[0];
     expect(file).toBe(process.execPath);
     expect(args).toEqual([join("/repo", "packages/skill/dist/cli.js"), "serve", "--repo", "/repo", "--port", "4321"]);
     expect(options).toMatchObject({ windowsHide: true, timeout: 300_000, encoding: "utf8" });
     expect(options.shell).toBeUndefined();
     expect(options.env.FOO).toBe("bar");
+    expect(options.env.SREV_BASE_DIR).toBe(join(options.env.SREV_DATA_DIR, "bases"));
     expect(existsSync(options.env.SREV_DATA_DIR)).toBe(true);
     await srev.cleanup();
     expect(existsSync(options.env.SREV_DATA_DIR)).toBe(false);
+  });
+
+  it("does not pass on a developer's provider or hub settings, and returns stderr", async () => {
+    const spawn = vi.fn(() => ({ status: 1, stdout: "", stderr: "server not built" }));
+    const env = { GRAPH_PROVIDER: "stub", CRG_COMMAND: "crg", SREV_SERVER_URL: "http://localhost:3456", KEEP: "1" };
+    const srev = builtCli("/repo", { spawn, env, freePort: async () => 4321 });
+    expect(await srev(["serve"])).toEqual({ status: 1, stdout: "", stderr: "server not built" });
+    const passed = spawn.mock.calls[0][2].env;
+    expect(passed).toMatchObject({ KEEP: "1" });
+    expect(Object.keys(passed)).not.toEqual(expect.arrayContaining(["GRAPH_PROVIDER"]));
+    expect(passed.CRG_COMMAND).toBeUndefined();
+    expect(passed.SREV_SERVER_URL).toBeUndefined();
+    await srev.cleanup();
   });
 
   it("reuses the port and reports a spawn error as a null status", async () => {
     const spawn = vi.fn(() => ({ error: new Error("ENOENT") }));
     const freePort = vi.fn(async () => 4321);
     const srev = builtCli("/repo", { spawn, freePort });
-    expect(await srev(["shutdown"])).toEqual({ status: null, stdout: "" });
+    expect(await srev(["shutdown"])).toEqual({ status: null, stdout: "", stderr: "" });
     await srev(["shutdown"]);
     expect(freePort).toHaveBeenCalledOnce();
     expect(spawn.mock.calls[1][1].at(-1)).toBe("4321");
