@@ -19927,7 +19927,7 @@ var hasRole = (o, role) => ((o.symbolRoles ?? 0) & role) !== 0;
 function signatureOf(documentation) {
   const first = documentation?.[0];
   if (!first) return void 0;
-  const match2 = /^```[^\n]*\n([\s\S]*)\n```$/.exec(first.trim());
+  const match2 = /^```[^\n]*\n([\s\S]*?)\n```/.exec(first.trim());
   return match2 ? match2[1].replace(/\s+/g, " ").trim() : void 0;
 }
 function collectSignatures(documents) {
@@ -43328,32 +43328,47 @@ function crossings(base, head, keep) {
   }
   return out;
 }
-function addedNames(base, head) {
-  const baseNames = new Set(base.map((b) => b.name));
-  return head.filter((b) => !baseNames.has(b.name)).map((b) => b.name);
-}
-function lostNames(base, head) {
-  const headNames = new Set(head.map((b) => b.name));
-  return base.filter((b) => !headNames.has(b.name)).map((b) => b.name);
-}
-function signatureChanges(base, head, changedPaths) {
-  const byName = new Map(base.map((b) => [b.name, b]));
-  const out = [];
+var nameKey = (b) => `${b.symbol.endsWith("#") ? "type" : "value"} ${b.name}`;
+function pairBindings(base, head) {
+  const bySymbol = new Map(base.map((b) => [b.symbol, b]));
+  const pairs = [];
+  const moved = [];
   for (const h of head) {
-    const b = byName.get(h.name);
-    if (!b || b.signature === void 0 || h.signature === void 0) continue;
-    if (b.signature === h.signature) continue;
-    if (!changedPaths.has(b.file) && !changedPaths.has(h.file)) continue;
+    const b = bySymbol.get(h.symbol);
+    if (!b) moved.push(h);
+    else {
+      pairs.push({ base: b, head: h });
+      bySymbol.delete(h.symbol);
+    }
+  }
+  const byName = new Map([...bySymbol.values()].map((b) => [nameKey(b), b]));
+  const added = [];
+  for (const h of moved) {
+    const b = byName.get(nameKey(h));
+    if (!b) added.push(h);
+    else {
+      pairs.push({ base: b, head: h });
+      byName.delete(nameKey(h));
+    }
+  }
+  return { pairs, added, lost: [...byName.values()] };
+}
+function signatureChanges(pairs, ctx) {
+  const out = [];
+  for (const { base: b, head: h } of pairs) {
+    if (b.signature === void 0 || h.signature === void 0 || b.signature === h.signature) continue;
+    if (!ctx.overlaps(h.file, h.line, ctx.endOf(h))) continue;
     out.push({ symbol: h.name, before: b.signature, after: h.signature });
   }
   return out;
 }
 function contractFacts(iface, head, base, ctx) {
+  const { pairs, added, lost } = pairBindings(base, head);
   return {
     body: head.filter((b) => ctx.overlaps(b.file, b.line, ctx.endOf(b))).map((b) => b.name),
-    lost: lostNames(base, head),
-    signatures: signatureChanges(base, head, ctx.changedPaths),
-    added: addedNames(base, head),
+    lost: lost.map((b) => b.name),
+    signatures: signatureChanges(pairs, ctx),
+    added: added.map((b) => b.name),
     evidence: iface.evidence.some((f) => ctx.changedPaths.has(f))
   };
 }

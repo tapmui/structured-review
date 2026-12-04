@@ -495,6 +495,7 @@ describe("bindings carry signatures", () => {
 describe("compareVersions contract impact", () => {
   const AFTER = "function getJob(id: string): Job";
   const base = checkMap(MODEL, index(BASE_REFS, signed(BEFORE)), () => true);
+  const GET_JOB_LINE = (file: string) => (file === "src/store/jobs.ts" ? [{ start: 1, end: 1 }] : []);
   const against = (head: ReferenceIndex, over: Partial<ChangeInput> = {}) =>
     compareVersions(
       {
@@ -503,7 +504,7 @@ describe("compareVersions contract impact", () => {
         head,
         nodes: [],
         files: CHANGED_CODE,
-        changedLines: () => [],
+        changedLines: GET_JOB_LINE,
         fileExists: () => true,
         ...over,
       },
@@ -514,7 +515,7 @@ describe("compareVersions contract impact", () => {
     expect(against(index(BASE_REFS, signed(AFTER))).touched).toEqual([
       {
         interface: "reads",
-        reasons: ["signature"],
+        reasons: ["body", "signature"],
         symbols: ["getJob"],
         impact: "signature",
         signatures: [{ symbol: "getJob", before: BEFORE, after: AFTER }],
@@ -522,34 +523,87 @@ describe("compareVersions contract impact", () => {
     ]);
   });
 
-  it("lists a symbol once when its body and its signature changed", () => {
-    const change = against(index(BASE_REFS, signed(AFTER)), {
-      changedLines: (file) => (file === "src/store/jobs.ts" ? [{ start: 1, end: 1 }] : []),
-    });
-    expect(change.touched).toEqual([
-      expect.objectContaining({
-        interface: "reads",
-        reasons: ["body", "signature"],
-        symbols: ["getJob"],
-        impact: "signature",
-      }),
-    ]);
+  it("ignores a signature difference when the definition's own lines are not in the change", () => {
+    // The base is indexed without installed dependencies, so an untouched
+    // declaration can print differently there.
+    const elsewhere = (file: string) => (file === "src/store/jobs.ts" ? [{ start: 5, end: 5 }] : []);
+    const change = against(index(BASE_REFS, signed(AFTER)), { changedLines: elsewhere });
+    expect(change.touched).toEqual([expect.objectContaining({ interface: "writes", impact: "internal" })]);
   });
 
-  it("ignores a signature difference in a file the change did not touch", () => {
-    const change = against(index(BASE_REFS, signed(AFTER)), {
-      files: [{ path: "src/core/run.ts", status: "modified" }],
+  it("follows a definition that moved to another file", () => {
+    const moved: Def[] = [["src/store/read.ts", "getJob", 1, AFTER], ...DEFS.filter((d) => d[1] !== "getJob")];
+    const change = against(index([], moved), {
+      files: [{ path: "src/store/read.ts", status: "added" }],
+      changedLines: (file) => (file === "src/store/read.ts" ? [{ start: 1, end: 1 }] : []),
     });
-    expect(change.touched).toEqual([]);
+    expect(change.touched.find((t) => t.interface === "reads")).toEqual({
+      interface: "reads",
+      reasons: ["body", "signature"],
+      symbols: ["getJob"],
+      impact: "signature",
+      signatures: [{ symbol: "getJob", before: BEFORE, after: AFTER }],
+    });
   });
 
   it("does not compare when one side has no signature", () => {
-    expect(against(index(BASE_REFS)).touched).toEqual([]);
-    expect(compare({ head: index(BASE_REFS, signed(AFTER)) }).touched).toEqual([]);
+    const internal = [expect.objectContaining({ interface: "reads", impact: "internal", signatures: [] })];
+    expect(against(index(BASE_REFS)).touched).toEqual(internal);
+    expect(compare({ head: index(BASE_REFS, signed(AFTER)), changedLines: GET_JOB_LINE }).touched).toEqual(internal);
   });
 
-  it("is quiet when the signature is the same", () => {
-    expect(against(index(BASE_REFS, signed(BEFORE))).touched).toEqual([]);
+  it("is internal when the signature is the same", () => {
+    expect(against(index(BASE_REFS, signed(BEFORE))).touched).toEqual([
+      expect.objectContaining({ interface: "reads", impact: "internal", signatures: [] }),
+    ]);
+  });
+});
+
+describe("compareVersions contract impact with a type and a value of one name", () => {
+  // `export const Job = …` beside `export type Job = …`: one bind entry, two bindings.
+  const TYPE = "scip-typescript npm fx 1.0 src/store/`jobs.ts`/Job#";
+  const pair = (): ReferenceIndex => {
+    const idx = index(BASE_REFS, [...DEFS, ["src/store/jobs.ts", "Job", 20, "const Job: Schema"]]);
+    const type = { symbol: TYPE, file: "src/store/jobs.ts", line: 21, name: "Job", kind: "type" as const };
+    idx.definitions.set(TYPE, { ...type, signature: "type Job = { id: number; }" });
+    return idx;
+  };
+  const model = {
+    ...MODEL,
+    interfaces: MODEL.interfaces.map((i) => (i.id === "reads" ? { ...i, bind: ["getJob", "Job"] } : i)),
+  };
+  const both = checkMap(model, pair(), () => true);
+  const touched = (head: ReferenceIndex) =>
+    compareVersions(
+      {
+        model: both.model,
+        base: both.map,
+        head,
+        nodes: [],
+        files: CHANGED_CODE,
+        changedLines: (file) => (file === "src/store/jobs.ts" ? [{ start: 20, end: 21 }] : []),
+        fileExists: () => true,
+      },
+      "abc123",
+    ).touched;
+
+  it("compares each with its own base binding", () => {
+    expect(both.map.interfaces.find((i) => i.id === "reads")!.bindings.map((b) => b.name)).toEqual([
+      "getJob",
+      "Job",
+      "Job",
+    ]);
+    expect(touched(pair())).toEqual([
+      expect.objectContaining({ interface: "reads", impact: "internal", signatures: [] }),
+    ]);
+  });
+
+  it("calls it breaking when one of the two is gone", () => {
+    const head = pair();
+    head.definitions.delete(TYPE);
+    expect(touched(head)).toEqual([
+      expect.objectContaining({ interface: "reads", reasons: ["body", "binding-lost"], impact: "breaking" }),
+    ]);
   });
 });
 

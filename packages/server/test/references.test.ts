@@ -313,6 +313,12 @@ describe("definition signatures", () => {
     expect(signatureOf([fenced("python", "def greet(name: str) -> str:")])).toBe("def greet(name: str) -> str:");
   });
 
+  it("stops at the end of the first block when prose and an example follow in the same entry", () => {
+    const parts = [fenced("java", "public Job getJob(int id)"), "Reads a job.", fenced("java", "getJob(1);")];
+    const entry = parts.join("\n\n");
+    expect(signatureOf([entry])).toBe("public Job getJob(int id)");
+  });
+
   it("records no signature when the first entry is prose or missing", () => {
     expect(signature(doc(["Reads a job."]))).toBeUndefined();
     expect(signature(doc())).toBeUndefined();

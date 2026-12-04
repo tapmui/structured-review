@@ -106,12 +106,13 @@ export function symbolKind(symbol: string): SymbolKind {
 const line1 = (o: Occurrence) => (o.range?.[0] ?? 0) + 1;
 const hasRole = (o: Occurrence, role: number) => ((o.symbolRoles ?? 0) & role) !== 0;
 
-/** The declaration inside the first documentation entry when that entry is a fenced
- *  code block; runs of whitespace become one space. Undefined otherwise. */
+/** The declaration in the fenced code block that opens the first documentation
+ *  entry; runs of whitespace become one space. Undefined when the entry opens
+ *  with anything else. Text after the block (prose, examples) is not part of it. */
 export function signatureOf(documentation: string[] | undefined): string | undefined {
   const first = documentation?.[0];
   if (!first) return undefined;
-  const match = /^```[^\n]*\n([\s\S]*)\n```$/.exec(first.trim());
+  const match = /^```[^\n]*\n([\s\S]*?)\n```/.exec(first.trim());
   return match ? match[1]!.replace(/\s+/g, " ").trim() : undefined;
 }
 

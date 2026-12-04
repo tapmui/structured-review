@@ -213,43 +213,66 @@ interface ContractContext {
   changedPaths: Set<string>;
 }
 
-/** Head bindings whose name no base binding of the interface has. */
-function addedNames(base: Binding[], head: Binding[]): string[] {
-  const baseNames = new Set(base.map((b) => b.name));
-  return head.filter((b) => !baseNames.has(b.name)).map((b) => b.name);
+interface BindingPairs {
+  pairs: { base: Binding; head: Binding }[];
+  added: Binding[];
+  lost: Binding[];
 }
 
-/** Base bindings whose name no head binding of the interface has. */
-function lostNames(base: Binding[], head: Binding[]): string[] {
-  const headNames = new Set(head.map((b) => b.name));
-  return base.filter((b) => !headNames.has(b.name)).map((b) => b.name);
-}
+/** A type and a value can share a name (`const Job` and `type Job`); they are different bindings. */
+const nameKey = (b: Binding) => `${b.symbol.endsWith("#") ? "type" : "value"} ${b.name}`;
 
-/** Same name on both sides, both signatures recorded and differing, and the
- *  binding's base or head file in the change (Decision 3). */
-function signatureChanges(
-  base: Binding[],
-  head: Binding[],
-  changedPaths: Set<string>,
-): { symbol: string; before: string; after: string }[] {
-  const byName = new Map(base.map((b) => [b.name, b]));
-  const out: { symbol: string; before: string; after: string }[] = [];
+/** Pairs each head binding with its base binding: by symbol, and for the rest
+ *  (a definition that moved to another file) by name and kind. */
+function pairBindings(base: Binding[], head: Binding[]): BindingPairs {
+  const bySymbol = new Map(base.map((b) => [b.symbol, b]));
+  const pairs: BindingPairs["pairs"] = [];
+  const moved: Binding[] = [];
   for (const h of head) {
-    const b = byName.get(h.name);
-    if (!b || b.signature === undefined || h.signature === undefined) continue;
-    if (b.signature === h.signature) continue;
-    if (!changedPaths.has(b.file) && !changedPaths.has(h.file)) continue;
+    const b = bySymbol.get(h.symbol);
+    if (!b) moved.push(h);
+    else {
+      pairs.push({ base: b, head: h });
+      bySymbol.delete(h.symbol);
+    }
+  }
+  const byName = new Map([...bySymbol.values()].map((b) => [nameKey(b), b]));
+  const added: Binding[] = [];
+  for (const h of moved) {
+    const b = byName.get(nameKey(h));
+    if (!b) added.push(h);
+    else {
+      pairs.push({ base: b, head: h });
+      byName.delete(nameKey(h));
+    }
+  }
+  return { pairs, added, lost: [...byName.values()] };
+}
+
+/** Both signatures recorded and differing, and the head definition's own lines
+ *  in the change. The second condition matters because the base is indexed in
+ *  a checkout without installed dependencies: the type checker can print an
+ *  untouched declaration differently there. */
+function signatureChanges(
+  pairs: BindingPairs["pairs"],
+  ctx: ContractContext,
+): { symbol: string; before: string; after: string }[] {
+  const out: { symbol: string; before: string; after: string }[] = [];
+  for (const { base: b, head: h } of pairs) {
+    if (b.signature === undefined || h.signature === undefined || b.signature === h.signature) continue;
+    if (!ctx.overlaps(h.file, h.line, ctx.endOf(h))) continue;
     out.push({ symbol: h.name, before: b.signature, after: h.signature });
   }
   return out;
 }
 
 function contractFacts(iface: MapInterface, head: Binding[], base: Binding[], ctx: ContractContext): ContractFacts {
+  const { pairs, added, lost } = pairBindings(base, head);
   return {
     body: head.filter((b) => ctx.overlaps(b.file, b.line, ctx.endOf(b))).map((b) => b.name),
-    lost: lostNames(base, head),
-    signatures: signatureChanges(base, head, ctx.changedPaths),
-    added: addedNames(base, head),
+    lost: lost.map((b) => b.name),
+    signatures: signatureChanges(pairs, ctx),
+    added: added.map((b) => b.name),
     evidence: iface.evidence.some((f) => ctx.changedPaths.has(f)),
   };
 }

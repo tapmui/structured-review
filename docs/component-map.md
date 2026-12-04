@@ -349,8 +349,19 @@ indexes show:
 
 A changed signature is reported as `signature changed` and not as breaking
 because the indexes cannot prove a caller breaks (an added optional parameter
-changes the text). Signatures are compared only for bindings whose file is in
-the change, because the base is indexed in a separate clone.
+changes the text). A signature is compared only when the definition's own
+lines are in the change. The base is indexed in a separate clone without
+installed dependencies, and the type checker can print an untouched
+declaration differently there (a type alias by its name in one checkout and
+expanded in the other). For the same reason an edited definition can show a
+difference that is only one of printing; the line gives both texts so the
+reader can tell. A signature that changes only because a type defined
+elsewhere changed is not reported.
+
+A base and a head binding are matched by symbol, and a definition that moved
+to another file by name. A type and a value of one name are two bindings.
+`additive` says only that no bound symbol was removed or changed: a new
+required member on an interface that callers implement still breaks them.
 
 Selecting a part with no parts of its own lists its changed items in the
 review's walk order, tests with the item they are attached to. Selecting an
